@@ -7,6 +7,14 @@ Completed this session:
 - Read attached Aurisors-Street.md spec.
 - Saved spec as SPEC.md at repo root.
 - Initialized PROGRESS.md.
+- Set up TypeScript project (tsconfig.json, vitest, tsx).
+- Implemented swing detection in TypeScript (src/swing.ts):
+  - 3-candle rule: swing high when middle candle's high exceeds both neighbors' highs; swing low when middle candle's low is below both neighbors' lows.
+  - Usable only after candle 3 closes: detectLatestSwing returns null with fewer than 3 candles; the last candle is never a swing (needs the next candle to close).
+  - detectSwings() returns all confirmed swings in a closed-candle history.
+  - detectLatestSwing() checks the second-to-last candle after candle 3 closes.
+- Added tests (src/swing.test.ts): 12 tests, all passing.
+- Ran demo (src/demo.ts): real output showing swing high at candle index 1 (price 105) and swing low at candle index 3 (price 94).
 
 Next: make decisions listed in roadmap item 0, then start server/website skeleton (roadmap item 1): auth, terms acceptance records, licenses, dashboard.
 
