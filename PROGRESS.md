@@ -15,6 +15,12 @@ Completed this session:
   - detectLatestSwing() checks the second-to-last candle after candle 3 closes.
 - Added tests (src/swing.test.ts): 12 tests, all passing.
 - Ran demo (src/demo.ts): real output showing swing high at candle index 1 (price 105) and swing low at candle index 3 (price 94).
+- Created Node/TypeScript/Express API in /server:
+  - package.json with "build": "tsc" and "start": "node dist/index.js" scripts.
+  - tsconfig.json (CommonJS, ES2020, strict).
+  - src/index.ts: express app with GET /health returning { status: "ok" }, listens on process.env.PORT (default 3000).
+  - npm install (express + types) succeeded; `npm run build` exits 0, emits dist/index.js + dist/index.d.ts.
+  - Smoke test: GET http://localhost:3000/health -> {"status":"ok"}.
 
 Next: make decisions listed in roadmap item 0, then start server/website skeleton (roadmap item 1): auth, terms acceptance records, licenses, dashboard.
 
