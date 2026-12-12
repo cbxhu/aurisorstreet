@@ -49,6 +49,13 @@ Completed this session:
   - detectFvgAt(candles, i) judges a single candle-3 index; detectFvg(candles) returns all FVGs.
 - Added tests (src/fvg.test.ts): 9 tests, all passing (37 total across swing + structure + liquidity + FVG).
 - Real output (compiled dist/fvg.js): bullish FVG at candle 2 gap [100, 101] close 100 breakAway=false; bearish FVG at candle 2 gap [99, 100] close 99 breakAway=false; bullish break away gap at candle 2 gap [100, 101] close 106 breakAway=true (entry zones: 0); no FVG for overlapping candles or fewer than 3 candles.
+- Implemented order block detection in /server (src/orderBlock.ts):
+  - An order block is the last opposite-colour candle before a move that breaks structure: bullish break (close above a confirmed swing high) → last bearish candle; bearish break (close below a confirmed swing low) → last bullish candle. Dojis are skipped.
+  - Zone = candle body; if the OB candle's wick overlaps a known FVG gap zone, the zone is the full wick range [low, high].
+  - Invalid if a candle from the OB candle to the break candle closes beyond 50% of the body (bullish: close below midpoint; bearish: close above midpoint).
+  - Usable only after the break is confirmed: blocks are emitted only when the break candle closes, judged only against swings confirmed before it; no lookahead, so truncating history never changes an earlier block.
+- Added tests (src/orderBlock.test.ts): 8 tests, all passing (45 total across swing + structure + liquidity + FVG + order blocks).
+- Real output (compiled dist/orderBlock.js): bullish break at candle 3 → OB candle index 2, zone [99, 101] body, confirmed; before the break closes → []; FVG wick overlap → zone [99, 103] type "wick"; close beyond 50% of body → invalid: true, invalidatedBy candle index 3.
 
 Next: make decisions listed in roadmap item 0, then start server/website skeleton (roadmap item 1): auth, terms acceptance records, licenses, dashboard.
 
