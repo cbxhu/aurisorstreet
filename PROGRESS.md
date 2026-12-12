@@ -56,6 +56,20 @@ Completed this session:
   - Usable only after the break is confirmed: blocks are emitted only when the break candle closes, judged only against swings confirmed before it; no lookahead, so truncating history never changes an earlier block.
 - Added tests (src/orderBlock.test.ts): 8 tests, all passing (45 total across swing + structure + liquidity + FVG + order blocks).
 - Real output (compiled dist/orderBlock.js): bullish break at candle 3 → OB candle index 2, zone [99, 101] body, confirmed; before the break closes → []; FVG wick overlap → zone [99, 103] type "wick"; close beyond 50% of body → invalid: true, invalidatedBy candle index 3.
+- Implemented strategy v1 in /server (src/strategy.ts), composing the existing modules with no lookahead:
+  - 4H structure bias (closed candles only): direction of the most recent confirmed break of structure; no break → no signal.
+  - Liquidity sweep on 4H in the bias direction (buy-side for bullish, sell-side for bearish); no matching sweep → no signal.
+  - 5M structure shift in the bias direction; no shift → no signal.
+  - Limit entry at the near edge of the most recent qualifying FVG entry or order block formed on 5M before the shift candle closes (zone high for bullish, zone low for bearish); FVG wick overlap widens an OB zone to its wick; invalidated OBs are excluded.
+  - Stop loss beyond the zone edge plus atrBuffer x ATR (ATR at the shift candle; buffer default 1, configurable).
+  - Target = next opposite liquidity: nearest confirmed swing level beyond the entry in the trade direction; no valid target → signal skipped.
+  - Everything is causal: truncating the 5M history at the shift candle never changes the signal.
+- Added tests (src/strategy.test.ts): 8 new tests; full suite 53/53 passing (11 swing + 10 structure + 7 liquidity + 9 FVG + 8 order blocks + 8 strategy v1).
+- tsc build exits 0, emitting dist/strategy.js + dist/strategy.d.ts (dist/ remains gitignored).
+- Real output (compiled dist/strategy.js):
+  - bullish: limit entry 105 at zone [101,105] (OB @5 wick widened by FVG overlap), stop 95.714 (zone low - 1 x ATR 5.286), target 110; bias bullish break @6 (price 105), shift @6 (close 111).
+  - bearish mirror: entry 91 at zone [91,92] (OB @5), stop 96.429 (zone high + ATR 4.429), target 90; bias bearish break @4 (price 94), shift @6 (close 86).
+  - No bias / no sweep / no shift / no valid target all return null; configurable atrBuffer moves the stop.
 
 Next: make decisions listed in roadmap item 0, then start server/website skeleton (roadmap item 1): auth, terms acceptance records, licenses, dashboard.
 
