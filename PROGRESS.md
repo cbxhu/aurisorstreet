@@ -35,6 +35,13 @@ Completed this session:
   - The last candle can break structure but can never itself be a confirmed swing.
 - Added tests (src/structure.test.ts): 10 tests, all passing (21 total across swing + structure).
 - Real output (compiled dist/structure.js): close 106 > confirmed swing high 105 → bullish break at candle index 3; close 99/93 < confirmed swing low 100/94 → bearish breaks; wick high 106 with close 101 → no break; 3 candles → no breaks.
+- Implemented liquidity sweeps in /server (src/liquidity.ts):
+  - Close only: a candle sweeps liquidity when its wick pierces a level (close > level for buy-side above highs, close < level for sell-side below lows) but closes back inside (close <= level / close >= level); a wick alone is not enough — a close that stays beyond is a structure break, not a sweep.
+  - Levels: confirmed swing highs/lows (exact), plus equal highs/lows where a prior candle's high/low is within 0.1 x ATR of the current candle's high/low.
+  - No lookahead: candles are processed in close order; candle i is tested only against swings confirmed before it closes (candles <= i-2); candle i-1 is confirmed as a swing only after candle i closes. Truncating the history never changes an earlier sweep. The last candle can sweep but can never itself be a confirmed swing.
+  - ATR (default 14 lookback) computed causally from candles up to i.
+- Added tests (src/liquidity.test.ts): 7 tests, all passing (28 total across swing + structure + liquidity).
+- Real output (compiled dist/liquidity.js): buy-side sweep at candle 3 (wick 106 beyond swing high 105, close 104 back inside); sell-side sweep at candle 6 (wick 88 below swing low 90, close 91 back inside); close 106 beyond 105 with close 106 → no sweep; equal highs 100 swept by wick 100.05 within 0.1 x ATR → buy-side sweep; equal high 0.2 away (beyond 0.1 x ATR) → no sweep; fewer than 3 candles → no sweeps.
 
 Next: make decisions listed in roadmap item 0, then start server/website skeleton (roadmap item 1): auth, terms acceptance records, licenses, dashboard.
 
