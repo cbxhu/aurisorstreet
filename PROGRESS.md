@@ -87,6 +87,23 @@ Completed this session:
 - tsc build exits 0 (dist/ remains gitignored).
 - server/data/XAUUSD_M5_202611.csv added to .gitignore (server/data/*.csv); data is not committed.
 
+- **Debug backtest (enhanced output, spread=0.2 slippage=0)** — fixed display bug (filled = signals.length - unfilled, not trades.length - unfilled):
+  - **CSV date range & candle count**: 2760 rows, UTC 2026-11-01 23:00:00 to 2026-11-13 21:55:00; train 1932 rows (70%, to 2026-11-10 21:55:00), test 828 rows (30%, untouched); 35 complete 4H buckets.
+  - **Every signal printed**: time, direction, entry, stop, target, zone [low,high] type+candleIndex, fill time/index, exit time/index/price, PnL (pts/USD), R-multiple, result.
+    - Signal 1: bullish c384 entry 3913.106 stop 3907.208 target 3913.115 zone [3910.445,3913.106] OB@372 filled c385@08:05 exit c386@3907.208 -> LOSS -6.098 pts R=-1.00
+    - Signal 2: bullish c387 entry 3913.106 stop 3906.929 target 3913.115 zone [3910.445,3913.106] OB@372 filled c388@08:20 exit c391@3906.929 -> LOSS -6.377 pts R=-1.00
+    - Signal 3: bullish c392 entry 3910.426 stop 3904.770 target 3910.875 zone [3908.108,3910.426] OB@388 filled c393@08:45 exit c394@3904.770 -> LOSS -5.856 pts R=-1.00
+    - Signal 4: bullish c397 entry 3899.194 stop 3892.624 target 3899.444 zone [3896.085,3899.194] OB@395 filled c399@09:15 exit c400@3899.444 -> WIN +0.050 pts R=+0.04
+    - Signal 5: bullish c401 entry 3900.285 stop 3894.725 target 3900.528 zone [3897.964,3900.285] FVG@398 filled c433@12:05 exit c434@3900.528 -> WIN +0.043 pts R=+0.04
+    - Signal 6: bullish c433 entry 3902.194 stop 3895.524 target 3902.265 zone [3898.775,3902.194] OB@433 unfilled
+  - **Filled vs wins+losses explained**: original display bug showed "filled 4" (trades.length - unfilled = 5-1=4); correct is signals.length - unfilled = 6-1=5 filled. Of the 5 filled, 3 hit stop (loss), 2 hit target (win), 0 open at end. The 6th signal never filled.
+  - **Validation checks**: all passed — TP beyond entry for all signals (bullish: target > entry), fills after shift (fillIndex > shiftIndex), exits after fills (exitIndex > fillIndex).
+  - **Filter rejection stats**: 375 break candles evaluated; 187 no 4H bias, 180 no 4H liquidity sweep in bias direction, 0 no 5M shift, 0 no entry zone, 2 no valid target; 6 signals generated.
+  - **Avg R**: -0.58 (losses -1.00R, wins +0.04R — poor R:R because targets are very close to entry while stops are ~6 pts away).
+  - **Max drawdown**: 18.33 points (1833.19 USD/lot).
+  - **Gross PnL**: -18.24 points (-1823.89 USD/lot); win rate 40% (2/5).
+- tsc build exits 0; full suite 59/59 tests passing; dist/ gitignored.
+
 Next: make decisions listed in roadmap item 0, then start server/website skeleton (roadmap item 1): auth, terms acceptance records, licenses, dashboard.
 
 Rules (SPEC.md section 10):

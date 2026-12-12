@@ -2,6 +2,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Candle } from "./swing";
 import { detectStructureBreaks } from "./structure";
+import { detectLiquiditySweeps } from "./liquidity";
+import { detectFvgEntries, FairValueGap } from "./fvg";
+import { detectOrderBlocks, OrderBlock } from "./orderBlock";
 import {
   detectStrategyV1,
   type StrategyV1Signal,
@@ -46,6 +49,17 @@ export interface Trade {
   /** XAUUSD convention: 1.00 price point = $1 per oz = $100 per standard lot (100 oz). */
   pnlUsdPerLot: number;
   signal: StrategyV1Signal;
+  /** R-multiple (pnl / risk where risk = |entryEff - stopEff|). */
+  rMultiple: number | null;
+}
+
+export interface FilterStats {
+  totalSignalsConsidered: number;
+  noBias: number;
+  noSweep: number;
+  noShift: number;
+  noZone: number;
+  noTarget: number;
 }
 
 export interface BacktestResult {
@@ -71,6 +85,10 @@ export interface BacktestResult {
   grossUsdPerLot: number;
   avgWinPoints: number | null;
   avgLossPoints: number | null;
+  avgR: number | null;
+  maxDrawdown: number;
+  maxDrawdownUsd: number;
+  filterStats: FilterStats;
 }
 
 /** Parse one CSV line `YYYYMMDD HHMMSS;open;high;low;close;volume` (UTC). */
@@ -150,6 +168,10 @@ function utcString(time: number): string {
   return new Date(time * 1000).toISOString().replace("T", " ").slice(0, 19);
 }
 
+function utcStringShort(time: number): string {
+  return new Date(time * 1000).toISOString().slice(0, 16).replace("T", " ");
+}
+
 interface Active {
   sig: StrategyV1Signal;
   /** Candle index from which the limit order rests. */
@@ -223,6 +245,16 @@ export function runBacktest(
   let active: Active | null = null;
   let unfilled = 0;
 
+  // Filter stats
+  const filterStats: FilterStats = {
+    totalSignalsConsidered: 0,
+    noBias: 0,
+    noSweep: 0,
+    noShift: 0,
+    noZone: 0,
+    noTarget: 0,
+  };
+
   // Signal components (bias, sweep, shift, zone, target) only change when a
   // new 5M break of structure closes, so the signal engine is evaluated only
   // at break candles — every signal it emits is still causal (nothing to the
@@ -232,6 +264,8 @@ export function runBacktest(
 
   for (let i = 2; i < train.length; i++) {
     if (!active && isBreak.has(i)) {
+      filterStats.totalSignalsConsidered++;
+
       // Only 4H bars fully closed at or before this break candle's time.
       const prefix4h = bars4h.filter((b) => b.time + FOUR_HOUR_MS / 1000 <= train[i].time);
       const prefix5m = train.slice(0, i + 1);
@@ -239,6 +273,59 @@ export function runBacktest(
       if (sig && sig.shift.candleIndex === i) {
         signals.push(sig);
         active = { sig, placedAt: i + 1, filled: false, fillIndex: null, entryEff: null };
+      } else {
+        // Track which filter rejected the setup
+        if (prefix4h.length >= 3) {
+          const breaks4h = detectStructureBreaks(prefix4h);
+          if (breaks4h.length === 0) {
+            filterStats.noBias++;
+          } else {
+            // Has 4H bias, but strategy returned null
+            // Check liquidity sweep on 4H
+            const sweeps4h = detectLiquiditySweeps(prefix4h);
+            const direction = breaks4h[breaks4h.length - 1].type;
+            const sweep = sweeps4h
+              .slice()
+              .reverse()
+              .find(
+                (s) =>
+                  (direction === "bullish" && s.side === "buy-side") ||
+                  (direction === "bearish" && s.side === "sell-side")
+              );
+            if (!sweep) {
+              filterStats.noSweep++;
+            } else {
+              // Check 5M shift
+              const breaks5mLocal = detectStructureBreaks(prefix5m);
+              const shift = breaks5mLocal
+                .slice()
+                .reverse()
+                .find((b) => b.type === direction);
+              if (!shift) {
+                filterStats.noShift++;
+              } else {
+                // Check zone
+                const history = prefix5m.slice(0, shift.candleIndex + 1);
+                const fvgEntries = detectFvgEntries(history).filter(
+                  (fvg) => fvg.candleIndex < shift.candleIndex && fvg.type === direction
+                );
+                const obs = detectOrderBlocks(history).filter(
+                  (ob) =>
+                    ob.candleIndex < shift.candleIndex &&
+                    ob.type === direction &&
+                    !ob.invalid
+                );
+                if (fvgEntries.length === 0 && obs.length === 0) {
+                  filterStats.noZone++;
+                } else {
+                  filterStats.noTarget++;
+                }
+              }
+            }
+          }
+        } else {
+          filterStats.noBias++;
+        }
       }
     }
 
@@ -267,6 +354,8 @@ export function runBacktest(
             active.sig.direction === "bullish"
               ? res.exitPrice - entryEff
               : entryEff - res.exitPrice;
+          const risk = Math.abs(entryEff - stopEff);
+          const rMultiple = risk > 0 ? pnlPoints / risk : null;
           trades.push({
             direction: active.sig.direction,
             entry: active.sig.entry,
@@ -283,6 +372,7 @@ export function runBacktest(
             pnlPoints: pnlPoints - spread,
             pnlUsdPerLot: (pnlPoints - spread) * 100,
             signal: active.sig,
+            rMultiple,
           });
           active = null;
         }
@@ -298,6 +388,8 @@ export function runBacktest(
         active.sig.direction === "bullish"
           ? last.close - entryEff
           : entryEff - last.close;
+      const risk = Math.abs(entryEff - (active.sig.direction === "bullish" ? active.sig.stop - slippage : active.sig.stop + slippage));
+      const rMultiple = risk > 0 ? pnlPoints / risk : null;
       trades.push({
         direction: active.sig.direction,
         entry: active.sig.entry,
@@ -320,6 +412,7 @@ export function runBacktest(
         pnlPoints,
         pnlUsdPerLot: pnlPoints * 100,
         signal: active.sig,
+        rMultiple,
       });
     } else {
       unfilled++;
@@ -337,6 +430,23 @@ export function runBacktest(
     winsList.length > 0 ? winsList.reduce((sum, p) => sum + p, 0) / winsList.length : null;
   const avgLossPoints =
     lossesList.length > 0 ? lossesList.reduce((sum, p) => sum + p, 0) / lossesList.length : null;
+
+  // Average R
+  const rMultiples = trades.filter((t) => t.rMultiple !== null).map((t) => t.rMultiple!);
+  const avgR = rMultiples.length > 0 ? rMultiples.reduce((sum, r) => sum + r, 0) / rMultiples.length : null;
+
+  // Max drawdown
+  let peak = 0;
+  let maxDD = 0;
+  let running = 0;
+  for (const t of trades) {
+    running += t.pnlPoints;
+    if (running > peak) peak = running;
+    const dd = peak - running;
+    if (dd > maxDD) maxDD = dd;
+  }
+  const maxDrawdown = maxDD;
+  const maxDrawdownUsd = maxDD * 100;
 
   return {
     symbol: "XAUUSD",
@@ -361,6 +471,10 @@ export function runBacktest(
     grossUsdPerLot,
     avgWinPoints,
     avgLossPoints,
+    avgR,
+    maxDrawdown,
+    maxDrawdownUsd,
+    filterStats,
   };
 }
 
@@ -372,7 +486,6 @@ if (requireMain && requireMain.main === module) {
   const candles = loadCandles(filePath);
   const result = runBacktest(candles, { spread: 0.2, slippage: 0 });
 
-  const pad = (n: number) => String(n).padStart(2, "0");
   console.log("=== XAUUSD 5m backtest — strategy v1 ===");
   console.log(
     `source: ${result.sourceRows} rows, HistData fixed EST converted to UTC ` +
@@ -387,13 +500,12 @@ if (requireMain && requireMain.main === module) {
     `options: spread=${result.options.spread} slippage=${result.options.slippage} ` +
       `atrBuffer=${result.options.atrBuffer} atrLookback=${result.options.atrLookback}`
   );
-  console.log(
-    `spread=0.2 slippage=0 applied per BacktestOptions (settable via options argument)`
-  );
+
+  console.log(`\n--- Signal Details ---`);
   console.log(`signals fired: ${result.signals.length}`);
+  const filledCount = result.signals.length - result.unfilled;
   console.log(
-    `trades: ${result.trades.length} (filled ${result.trades.length - result.unfilled}, ` +
-      `unfilled ${result.unfilled})`
+    `trades: ${result.trades.length} (filled ${filledCount}, unfilled ${result.unfilled})`
   );
   console.log(
     `wins: ${result.wins} losses: ${result.losses} open at end of train: ${result.open} ` +
@@ -409,18 +521,74 @@ if (requireMain && requireMain.main === module) {
   if (result.avgLossPoints !== null) {
     console.log(`avg loss: ${result.avgLossPoints.toFixed(2)} points`);
   }
-  console.log("\nTrade log:");
+  if (result.avgR !== null) {
+    console.log(`avg R: ${result.avgR.toFixed(2)}`);
+  }
+  console.log(
+    `max drawdown: ${result.maxDrawdown.toFixed(2)} points ` +
+      `(${result.maxDrawdownUsd.toFixed(2)} USD per standard lot)`
+  );
+
+  console.log("\n--- Filter Rejection Stats ---");
+  console.log(`break candles evaluated: ${result.filterStats.totalSignalsConsidered}`);
+  console.log(`  rejected - no 4H bias: ${result.filterStats.noBias}`);
+  console.log(`  rejected - no 4H liquidity sweep: ${result.filterStats.noSweep}`);
+  console.log(`  rejected - no 5M structure shift: ${result.filterStats.noShift}`);
+  console.log(`  rejected - no entry zone (FVG/OB): ${result.filterStats.noZone}`);
+  console.log(`  rejected - no valid target: ${result.filterStats.noTarget}`);
+  console.log(`  signals generated: ${result.signals.length}`);
+
+  console.log("\n--- Trade Log ---");
   for (const t of result.trades) {
-    const filled = t.fillIndex === null ? "never" : `candle ${t.fillIndex}`;
+    const filled = t.fillIndex === null ? "never" : `c${t.fillIndex}@${utcStringShort(candles[t.fillIndex].time)}`;
     const exited =
       t.exitIndex === null
         ? "never"
-        : `candle ${t.exitIndex} @ ${t.exitPrice!.toFixed(3)}`;
+        : `c${t.exitIndex}@${t.exitPrice!.toFixed(3)} (${utcStringShort(candles[t.exitIndex].time)})`;
+    const r = t.rMultiple !== null ? ` R=${t.rMultiple.toFixed(2)}` : "";
+    const zone = t.signal.zone;
+    const zoneStr = `[${zone.low.toFixed(3)},${zone.high.toFixed(3)}] ${zone.type}`;
     console.log(
-      `  ${t.direction.padEnd(9)} shift c${t.shiftIndex} entry ${t.entry.toFixed(3)} ` +
-        `filled@${filled} exit ${exited} ` +
-        `-> ${t.result.toUpperCase().padEnd(5)} ` +
-        `pnl ${t.pnlPoints.toFixed(3)} pts (${t.pnlUsdPerLot.toFixed(2)} USD/lot)`
+      `  ${t.direction.padEnd(9)} shift c${t.shiftIndex} entry ${t.entry.toFixed(3)} stop ${t.stop.toFixed(3)} target ${t.target.toFixed(3)} zone ${zoneStr} ` +
+        `filled@${filled} exit ${exited} -> ${t.result.toUpperCase().padEnd(5)} pnl ${t.pnlPoints.toFixed(3)} pts${r}`
     );
+  }
+
+  // Validation checks
+  console.log("\n--- Validation Checks ---");
+  let validationErrors = 0;
+  for (const t of result.trades) {
+    const dir = t.direction;
+    const entry = t.entry;
+    const target = t.target;
+    const stop = t.stop;
+    const shiftIdx = t.shiftIndex;
+    const fillIdx = t.fillIndex;
+    const exitIdx = t.exitIndex;
+
+    // Check TP beyond entry
+    if (dir === "bullish" && target <= entry) {
+      console.log(`  ERROR: Signal c${shiftIdx} bullish but target ${target} <= entry ${entry}`);
+      validationErrors++;
+    }
+    if (dir === "bearish" && target >= entry) {
+      console.log(`  ERROR: Signal c${shiftIdx} bearish but target ${target} >= entry ${entry}`);
+      validationErrors++;
+    }
+
+    // Check fill after shift
+    if (fillIdx !== null && fillIdx <= shiftIdx) {
+      console.log(`  ERROR: Signal c${shiftIdx} filled at c${fillIdx} (not after shift)`);
+      validationErrors++;
+    }
+
+    // Check exit after fill
+    if (exitIdx !== null && fillIdx !== null && exitIdx <= fillIdx) {
+      console.log(`  ERROR: Signal c${shiftIdx} exited at c${exitIdx} (not after fill c${fillIdx})`);
+      validationErrors++;
+    }
+  }
+  if (validationErrors === 0) {
+    console.log("  All checks passed: TP beyond entry, fills after signal, exits after fills.");
   }
 }
