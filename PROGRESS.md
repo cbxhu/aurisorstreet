@@ -29,6 +29,12 @@ Completed this session:
 - Real output (compiled dist/swing.js):
   - detectSwings: swing high at candle index 1 (price 105), swing low at candle index 3 (price 94).
   - detectLatestSwing with 5 candles: swing low at index 3 (price 94); with 2 candles: null.
+- Implemented structure breaks in /server (src/structure.ts):
+  - Close-only: a candle breaks structure only when its CLOSE is strictly beyond a confirmed swing (close > swing high → bullish; close < swing low → bearish); a wick piercing the level does not count.
+  - No lookahead: candles are processed in close order; a break at candle i is judged only against swings confirmed before candle i closes, and candle i-1 is confirmed as a swing only after candle i closes. Truncating the history never changes an earlier break.
+  - The last candle can break structure but can never itself be a confirmed swing.
+- Added tests (src/structure.test.ts): 10 tests, all passing (21 total across swing + structure).
+- Real output (compiled dist/structure.js): close 106 > confirmed swing high 105 → bullish break at candle index 3; close 99/93 < confirmed swing low 100/94 → bearish breaks; wick high 106 with close 101 → no break; 3 candles → no breaks.
 
 Next: make decisions listed in roadmap item 0, then start server/website skeleton (roadmap item 1): auth, terms acceptance records, licenses, dashboard.
 
