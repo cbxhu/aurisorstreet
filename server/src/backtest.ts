@@ -370,7 +370,7 @@ const requireMain = typeof require !== "undefined" ? require : undefined;
 if (requireMain && requireMain.main === module) {
   const filePath = join(__dirname, "..", "data", "XAUUSD_M5_202611.csv");
   const candles = loadCandles(filePath);
-  const result = runBacktest(candles, {});
+  const result = runBacktest(candles, { spread: 0.2, slippage: 0 });
 
   const pad = (n: number) => String(n).padStart(2, "0");
   console.log("=== XAUUSD 5m backtest — strategy v1 ===");
@@ -388,7 +388,7 @@ if (requireMain && requireMain.main === module) {
       `atrBuffer=${result.options.atrBuffer} atrLookback=${result.options.atrLookback}`
   );
   console.log(
-    `(spread and slippage were left blank in the request -> ran at 0 / 0; set BacktestOptions to change)`
+    `spread=0.2 slippage=0 applied per BacktestOptions (settable via options argument)`
   );
   console.log(`signals fired: ${result.signals.length}`);
   console.log(

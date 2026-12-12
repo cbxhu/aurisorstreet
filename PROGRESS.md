@@ -76,13 +76,13 @@ Completed this session:
   - 4H bars aggregated from complete 48-bar 5M buckets only (epoch-aligned UTC 4H buckets; partial session buckets dropped).
   - 70/30 split: first 1932 rows (70%, 2026-11-01 23:00 .. 2026-11-10 21:55 UTC) backtested; last 828 rows (30%) kept untouched.
   - Signal engine evaluated at each 5M break candle; limit order rests from the next candle (buy limit filled on low <= entry, sell limit on high >= entry); stop/target checked on subsequent candle wicks (stop first on a touch-through candle); spread charged per round trip, slippage applied against the trade on entry/stop/target.
-  - spread and slippage were left blank in the request, so the run used spread=0, slippage=0 (configurable via BacktestOptions; flagged, not invented).
-- Ran the backtest on the first 70% (real output, exit 0):
+  - Run with spread=0.2, slippage=0 (configurable via BacktestOptions).
+- Ran the backtest on the first 70% with spread=0.2 slippage=0 (real output, exit 0):
   - signals fired: 6; trades: 5 (4 filled, 1 unfilled order at end of train)
   - wins: 2, losses: 3, open at end of train: 0, win rate 40.0%
-  - gross PnL: -17.24 points (-1723.89 USD per standard lot; XAUUSD convention 1.00 point = $100/lot)
-  - avg win 0.25 pts, avg loss -5.91 pts
-  - Trade log: 5 bullish limit entries at shift candles c384/c387/c392/c397/c401, exits at c386/c391/c394/c400/c434.
+  - gross PnL: -18.24 points (-1823.89 USD per standard lot; XAUUSD convention 1.00 point = $100/lot)
+  - avg win 0.05 pts, avg loss -6.11 pts
+  - Trade log: 5 bullish limit entries at shift candles c384/c387/c392/c397/c401 (entries 3913.106/3913.106/3910.426/3899.194/3900.285), exits at c386 (3907.208 loss)/c391 (3906.929 loss)/c394 (3904.770 loss)/c400 (3899.444 win)/c434 (3900.528 win).
 - Added tests (src/backtest.test.ts): 6 tests (CSV parse/UTC conversion, 70/30 split, complete-bucket 4H aggregation); full suite 59/59 passing.
 - tsc build exits 0 (dist/ remains gitignored).
 - server/data/XAUUSD_M5_202611.csv added to .gitignore (server/data/*.csv); data is not committed.
