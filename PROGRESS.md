@@ -71,6 +71,22 @@ Completed this session:
   - bearish mirror: entry 91 at zone [91,92] (OB @5), stop 96.429 (zone high + ATR 4.429), target 90; bias bearish break @4 (price 94), shift @6 (close 86).
   - No bias / no sweep / no shift / no valid target all return null; configurable atrBuffer moves the stop.
 
+- Implemented backtester in /server (src/backtest.ts), composing strategy v1 causally (no lookahead):
+  - Data: server/data/XAUUSD_M5_202611.csv — the converted 5M CSV, HistData fixed EST (UTC-5, no DST) converted to UTC (+5 hours), 2760 rows 2026-11-01 23:00 .. 2026-11-13 21:55 UTC.
+  - 4H bars aggregated from complete 48-bar 5M buckets only (epoch-aligned UTC 4H buckets; partial session buckets dropped).
+  - 70/30 split: first 1932 rows (70%, 2026-11-01 23:00 .. 2026-11-10 21:55 UTC) backtested; last 828 rows (30%) kept untouched.
+  - Signal engine evaluated at each 5M break candle; limit order rests from the next candle (buy limit filled on low <= entry, sell limit on high >= entry); stop/target checked on subsequent candle wicks (stop first on a touch-through candle); spread charged per round trip, slippage applied against the trade on entry/stop/target.
+  - spread and slippage were left blank in the request, so the run used spread=0, slippage=0 (configurable via BacktestOptions; flagged, not invented).
+- Ran the backtest on the first 70% (real output, exit 0):
+  - signals fired: 6; trades: 5 (4 filled, 1 unfilled order at end of train)
+  - wins: 2, losses: 3, open at end of train: 0, win rate 40.0%
+  - gross PnL: -17.24 points (-1723.89 USD per standard lot; XAUUSD convention 1.00 point = $100/lot)
+  - avg win 0.25 pts, avg loss -5.91 pts
+  - Trade log: 5 bullish limit entries at shift candles c384/c387/c392/c397/c401, exits at c386/c391/c394/c400/c434.
+- Added tests (src/backtest.test.ts): 6 tests (CSV parse/UTC conversion, 70/30 split, complete-bucket 4H aggregation); full suite 59/59 passing.
+- tsc build exits 0 (dist/ remains gitignored).
+- server/data/XAUUSD_M5_202611.csv added to .gitignore (server/data/*.csv); data is not committed.
+
 Next: make decisions listed in roadmap item 0, then start server/website skeleton (roadmap item 1): auth, terms acceptance records, licenses, dashboard.
 
 Rules (SPEC.md section 10):
