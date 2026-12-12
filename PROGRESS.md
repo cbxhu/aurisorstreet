@@ -42,6 +42,13 @@ Completed this session:
   - ATR (default 14 lookback) computed causally from candles up to i.
 - Added tests (src/liquidity.test.ts): 7 tests, all passing (28 total across swing + structure + liquidity).
 - Real output (compiled dist/liquidity.js): buy-side sweep at candle 3 (wick 106 beyond swing high 105, close 104 back inside); sell-side sweep at candle 6 (wick 88 below swing low 90, close 91 back inside); close 106 beyond 105 with close 106 → no sweep; equal highs 100 swept by wick 100.05 within 0.1 x ATR → buy-side sweep; equal high 0.2 away (beyond 0.1 x ATR) → no sweep; fewer than 3 candles → no sweeps.
+- Implemented FVG detection in /server (src/fvg.ts):
+  - 3 candles (i-2, i-1, i); bullish FVG when candle 3 low > candle 1 high (gap [candle1.high, candle3.low]); bearish when candle 3 high < candle 1 low (gap [candle3.high, candle1.low]).
+  - Candle 3 must CLOSE within candle 2's high-low range; otherwise it is a break away gap, flagged breakAway: true and excluded from entry zones (detectFvgEntries filters to breakAway === false).
+  - No lookahead: all three candles are known when candle 3 closes, so truncating history never changes an earlier FVG; the last candle can complete an FVG.
+  - detectFvgAt(candles, i) judges a single candle-3 index; detectFvg(candles) returns all FVGs.
+- Added tests (src/fvg.test.ts): 9 tests, all passing (37 total across swing + structure + liquidity + FVG).
+- Real output (compiled dist/fvg.js): bullish FVG at candle 2 gap [100, 101] close 100 breakAway=false; bearish FVG at candle 2 gap [99, 100] close 99 breakAway=false; bullish break away gap at candle 2 gap [100, 101] close 106 breakAway=true (entry zones: 0); no FVG for overlapping candles or fewer than 3 candles.
 
 Next: make decisions listed in roadmap item 0, then start server/website skeleton (roadmap item 1): auth, terms acceptance records, licenses, dashboard.
 
