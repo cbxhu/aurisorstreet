@@ -15,60 +15,40 @@ export interface StructureBreak {
 }
 
 /**
- * Structure breaks, computed with no lookahead.
- *
- * Candles are processed in the order they close. When candle i closes:
- *   1. It is tested for a break against every swing confirmed *before* it
- *      closes (swings at candles <= i-2, confirmed no later than the previous
- *      candle). A bullish break occurs when the close is strictly above a
- *      confirmed swing high; a bearish break when the close is strictly below
- *      a confirmed swing low.
- *   2. Only the close counts — a wick piercing the level does not break
- *      structure.
- *   3. Candle i-1 is then confirmed (or not) as a swing now that its right
- *      neighbour (candle i) has closed.
- *
- * The last candle can break structure but can never itself be a confirmed
- * swing (it has no right neighbour yet). Every break reported at candle i
- * depends only on candles up to i, so results are causal: truncating the
- * history never changes an earlier break.
+ * Incremental structure state, shared by every consumer. Only the MOST RECENT
+ * confirmed swing high and swing low can be broken, each one only once, and
+ * only by a close. No lookahead.
  */
-export function detectStructureBreaks(candles: Candle[]): StructureBreak[] {
-  const breaks: StructureBreak[] = [];
-  const confirmed: Swing[] = [];
+export class StructureTracker {
+  /** Every confirmed swing so far, in candle order. */
+  readonly swings: Swing[] = [];
+  private high: Swing | null = null;
+  private low: Swing | null = null;
 
-  for (let i = 0; i < candles.length; i++) {
-    const candle = candles[i];
-
-    // 1. Break test against swings confirmed before this candle closes.
-    for (const swing of confirmed) {
-      if (swing.type === "high" && candle.close > swing.price) {
-        breaks.push({
-          type: "bullish",
-          candleIndex: i,
-          time: candle.time,
-          price: candle.close,
-          swing,
-        });
-      } else if (swing.type === "low" && candle.close < swing.price) {
-        breaks.push({
-          type: "bearish",
-          candleIndex: i,
-          time: candle.time,
-          price: candle.close,
-          swing,
-        });
-      }
+  /** Call once for each candle index, in order, when that candle closes. */
+  update(candles: Candle[], i: number): StructureBreak[] {
+    const { close, time } = candles[i];
+    const out: StructureBreak[] = [];
+    if (this.high && close > this.high.price) {
+      out.push({ type: "bullish", candleIndex: i, time, price: close, swing: this.high });
+      this.high = null;
     }
-
-    // 2. Confirm candle i-1 as a swing now that candle i has closed.
-    if (i >= 2) {
-      const swing = detectSwingAt(candles, i - 1);
-      if (swing) {
-        confirmed.push(swing);
-      }
+    if (this.low && close < this.low.price) {
+      out.push({ type: "bearish", candleIndex: i, time, price: close, swing: this.low });
+      this.low = null;
     }
+    // Candle i-1 can be judged now that candle i has closed.
+    const swing = i >= 2 ? detectSwingAt(candles, i - 1) : null;
+    if (swing) {
+      this.swings.push(swing);
+      if (swing.type === "high") this.high = swing;
+      else this.low = swing;
+    }
+    return out;
   }
+}
 
-  return breaks;
+export function detectStructureBreaks(candles: Candle[]): StructureBreak[] {
+  const tracker = new StructureTracker();
+  return candles.flatMap((_, i) => tracker.update(candles, i));
 }

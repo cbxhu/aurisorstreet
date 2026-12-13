@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aggregate4h, parseCsvLine, splitIndex, runBacktest } from "./backtest";
+import { aggregate4h, parseCsvLine, splitIndex, runBacktest, tryExit } from "./backtest";
 
 describe("parseCsvLine", () => {
   it("parses a stored UTC line (HistData fixed EST 18:00 was stored as 23:00 UTC)", () => {
@@ -125,60 +125,13 @@ describe("runBacktest — Fix 1: swing confirmation runs on every candle", () =>
   });
 });
 
-describe("runBacktest — Fix 3: stop/target checked on fill candle", () => {
-  it("exits on the same candle that fills the order (target hit on fill bar)", () => {
-    // Construct a scenario where:
-    // - 4H structure forms bias + sweep in early train candles (5 bars = 240 candles)
-    // - 5M signal pattern in bar 5: FVG creates zone, shift breaks structure,
-    //   fill candle hits target on the SAME candle
-    // This verifies Fix 3: stop/target check runs at i >= fillIndex (not fillIndex+1)
-    const base = Date.UTC(2026, 1, 1, 0, 0, 0) / 1000;
-    const candles: Array<{ time: number; open: number; high: number; low: number; close: number }> = [];
-    let t = base;
+describe("tryExit on the fill candle", () => {
+  const sig = { direction: "bullish" } as never;
+  const c = { time: 0, open: 111, high: 111, low: 105, close: 108 };
 
-    // 4H bar 0 (48) - flat
-    for (let k = 0; k < 48; k++) { candles.push({ time: t, open: 100, high: 101, low: 99, close: 100 }); t += 300; }
-    // 4H bar 1 (48) - swing high
-    for (let k = 0; k < 48; k++) { candles.push({ time: t, open: 100, high: 105, low: 99, close: 102 }); t += 300; }
-    // 4H bar 2 (48) - confirms
-    for (let k = 0; k < 48; k++) { candles.push({ time: t, open: 102, high: 103, low: 100, close: 101 }); t += 300; }
-    // 4H bar 3 (48) - buy-side sweep
-    for (let k = 0; k < 48; k++) {
-      if (k === 0) candles.push({ time: t, open: 101, high: 106, low: 100, close: 104 });
-      else candles.push({ time: t, open: 104, high: 105, low: 100, close: 103 });
-      t += 300;
-    }
-    // 4H bar 4 (48) - bullish break
-    for (let k = 0; k < 48; k++) { candles.push({ time: t, open: 103, high: 106, low: 102, close: 105.5 }); t += 300; }
-
-    // 4H bar 5 (48) - 5M signal pattern (first 10 candles)
-    // Trend
-    for (let k = 0; k < 3; k++) { candles.push({ time: t, open: 105.5, high: 106, low: 105, close: 105.5 }); t += 300; }
-    // Candle 243: c1 for FVG (high=105)
-    candles.push({ time: t, open: 105.5, high: 105, low: 104.5, close: 105 }); t += 300;
-    // Candle 244: c2
-    candles.push({ time: t, open: 105, high: 106, low: 104, close: 105.5 }); t += 300;
-    // Candle 245: c3 for FVG - low=106 > c1.high=105, high=110 (swing high)
-    candles.push({ time: t, open: 105.5, high: 110, low: 106, close: 108 }); t += 300;
-    // Candle 246: FVG i+1 (bullish)
-    candles.push({ time: t, open: 108, high: 109, low: 106, close: 107 }); t += 300;
-    // Candle 247: FVG i+2 (bullish) - confirms FVG, candle before shift
-    candles.push({ time: t, open: 107, high: 108, low: 106, close: 107.5 }); t += 300;
-    // Candle 248: SHIFT (bullish break close=111 > swing high 110)
-    candles.push({ time: t, open: 107.5, high: 112, low: 106, close: 111 }); t += 300;
-    // Candle 249: FILL + EXIT SAME CANDLE (high hits target 110)
-    // Zone = OB@243 wick [104.5, 105.5] overlaps FVG [105, 106] -> zone [104.5, 105.5]
-    // Entry = 105.5, Stop = 104.5 - ATR, Target = swing high 110
-    // Fill when low <= 105.5, Target when high >= 110
-    candles.push({ time: t, open: 111, high: 110, low: 105, close: 108 }); t += 300;
-    // Rest of bar 5
-    for (let k = 0; k < 48 - 10; k++) { candles.push({ time: t, open: 108, high: 109, low: 107, close: 108 }); t += 300; }
-    // Test candles (total 412 -> train 288)
-    for (let k = 0; k < 124; k++) { candles.push({ time: t, open: 108, high: 109, low: 107, close: 108 }); t += 300; }
-
-    const result = runBacktest(candles as never[], { spread: 0, slippage: 0, minRR: 1.0 });
-    // Should have at least one trade that exits on the fill candle (exitIndex === fillIndex)
-    const fillAndExitSame = result.trades.filter(tr => tr.fillIndex !== null && tr.exitIndex === tr.fillIndex);
-    expect(fillAndExitSame.length).toBeGreaterThan(0);
+  it("ignores the target but still applies the stop", () => {
+    expect(tryExit(sig, 106, 100, 110, c, false)).toBeNull();
+    expect(tryExit(sig, 106, 105, 110, c, false)!.result).toBe("loss");
+    expect(tryExit(sig, 106, 100, 110, c)!.result).toBe("win");
   });
 });

@@ -1,4 +1,5 @@
-import { Candle, detectSwingAt } from "./swing";
+import { Candle } from "./swing";
+import { StructureTracker } from "./structure";
 import { detectFvg, FairValueGap } from "./fvg";
 export type { Candle };
 
@@ -60,35 +61,16 @@ export function detectOrderBlocks(candles: Candle[]): OrderBlock[] {
   const blocks: OrderBlock[] = [];
   // All FVGs once (ordered by candle 3), instead of re-detecting on a copy per block.
   const fvgs = detectFvg(candles);
-  // Easiest levels to break: lowest confirmed swing high, highest swing low.
-  let minHigh = Infinity;
-  let maxLow = -Infinity;
+  const tracker = new StructureTracker();
   // One block per (OB candle, direction): the first break that creates it.
   const seen = new Set<string>();
 
   for (let i = 0; i < candles.length; i++) {
-    const candle = candles[i];
-
-    // 1. Break tests against swings confirmed before this candle closes.
-    const types: ObType[] = [];
-    if (candle.close > minHigh) types.push("bullish");
-    if (candle.close < maxLow) types.push("bearish");
-    for (const breakType of types) {
-      const obIndex = lastOppositeColour(candles, i, breakType);
-      if (obIndex === null || seen.has(`${obIndex}:${breakType}`)) {
-        continue;
-      }
-      seen.add(`${obIndex}:${breakType}`);
-      blocks.push(buildOrderBlock(candles, obIndex, i, candle, breakType, fvgs));
-    }
-
-    // 2. Confirm candle i-1 as a swing now that candle i has closed.
-    if (i >= 2) {
-      const swing = detectSwingAt(candles, i - 1);
-      if (swing) {
-        if (swing.type === "high") minHigh = Math.min(minHigh, swing.price);
-        else maxLow = Math.max(maxLow, swing.price);
-      }
+    for (const { type } of tracker.update(candles, i)) {
+      const obIndex = lastOppositeColour(candles, i, type);
+      if (obIndex === null || seen.has(`${obIndex}:${type}`)) continue;
+      seen.add(`${obIndex}:${type}`);
+      blocks.push(buildOrderBlock(candles, obIndex, i, candles[i], type, fvgs));
     }
   }
 
@@ -96,7 +78,7 @@ export function detectOrderBlocks(candles: Candle[]): OrderBlock[] {
 }
 
 /** Last candle before index `i` whose colour is opposite to `breakType`. */
-function lastOppositeColour(
+export function lastOppositeColour(
   candles: Candle[],
   i: number,
   breakType: ObType,
@@ -116,7 +98,7 @@ function lastOppositeColour(
   return null;
 }
 
-function buildOrderBlock(
+export function buildOrderBlock(
   candles: Candle[],
   obIndex: number,
   breakIndex: number,

@@ -33,7 +33,7 @@ describe("detectStructureBreaks (close only, no lookahead)", () => {
       candle(2, 105, 105, 104), // 1: swing high at 105
       candle(3, 101, 102, 100), // 2: confirms swing at 1
       candle(4, 106, 106, 101), // 3: close 106 > 105 → bullish break
-      candle(5, 107, 107, 106), // 4: close 107 > 105 → bullish break
+      candle(5, 107, 107, 106), // 4: close 107, same swing: not counted again
     ];
     expect(detectStructureBreaks(candles)).toEqual([
       {
@@ -41,13 +41,6 @@ describe("detectStructureBreaks (close only, no lookahead)", () => {
         candleIndex: 3,
         time: 4,
         price: 106,
-        swing: swing("high", 1, 105, 2),
-      },
-      {
-        type: "bullish",
-        candleIndex: 4,
-        time: 5,
-        price: 107,
         swing: swing("high", 1, 105, 2),
       },
     ]);
@@ -149,7 +142,7 @@ describe("detectStructureBreaks (close only, no lookahead)", () => {
       candle(5, 107, 107, 106), // 4: break at 4
     ];
     const allBreaks = detectStructureBreaks(full);
-    expect(allBreaks.map((b) => b.candleIndex)).toEqual([3, 4]);
+    expect(allBreaks.map((b) => b.candleIndex)).toEqual([3]);
 
     for (let n = 1; n <= full.length; n++) {
       const prefixBreaks = detectStructureBreaks(full.slice(0, n));
