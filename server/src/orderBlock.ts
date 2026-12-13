@@ -1,4 +1,4 @@
-import { Candle, Swing, detectSwingAt } from "./swing";
+import { Candle, detectSwingAt } from "./swing";
 import { detectFvg, FairValueGap } from "./fvg";
 export type { Candle };
 
@@ -58,37 +58,36 @@ export interface OrderBlock {
  */
 export function detectOrderBlocks(candles: Candle[]): OrderBlock[] {
   const blocks: OrderBlock[] = [];
-  const confirmed: Swing[] = [];
+  // All FVGs once (ordered by candle 3), instead of re-detecting on a copy per block.
+  const fvgs = detectFvg(candles);
+  // Easiest levels to break: lowest confirmed swing high, highest swing low.
+  let minHigh = Infinity;
+  let maxLow = -Infinity;
+  // One block per (OB candle, direction): the first break that creates it.
+  const seen = new Set<string>();
 
   for (let i = 0; i < candles.length; i++) {
     const candle = candles[i];
 
     // 1. Break tests against swings confirmed before this candle closes.
-    for (const swing of confirmed) {
-      const breakType:
-        | ObType
-        | null = swing.type === "high" && candle.close > swing.price
-        ? "bullish"
-        : swing.type === "low" && candle.close < swing.price
-        ? "bearish"
-        : null;
-      if (!breakType) {
-        continue;
-      }
-
+    const types: ObType[] = [];
+    if (candle.close > minHigh) types.push("bullish");
+    if (candle.close < maxLow) types.push("bearish");
+    for (const breakType of types) {
       const obIndex = lastOppositeColour(candles, i, breakType);
-      if (obIndex === null) {
+      if (obIndex === null || seen.has(`${obIndex}:${breakType}`)) {
         continue;
       }
-
-      blocks.push(buildOrderBlock(candles, obIndex, i, candle, breakType));
+      seen.add(`${obIndex}:${breakType}`);
+      blocks.push(buildOrderBlock(candles, obIndex, i, candle, breakType, fvgs));
     }
 
     // 2. Confirm candle i-1 as a swing now that candle i has closed.
     if (i >= 2) {
       const swing = detectSwingAt(candles, i - 1);
       if (swing) {
-        confirmed.push(swing);
+        if (swing.type === "high") minHigh = Math.min(minHigh, swing.price);
+        else maxLow = Math.max(maxLow, swing.price);
       }
     }
   }
@@ -123,6 +122,7 @@ function buildOrderBlock(
   breakIndex: number,
   breakCandle: Candle,
   breakType: ObType,
+  fvgs: FairValueGap[],
 ): OrderBlock {
   const ob = candles[obIndex];
   const bodyLow = Math.min(ob.open, ob.close);
@@ -134,8 +134,8 @@ function buildOrderBlock(
   let zoneType: ObZoneType = "body";
 
   // Wick zone: if the OB candle's wick overlaps any known FVG gap zone.
-  const fvgs = detectFvg(candles.slice(0, breakIndex + 1));
   for (const fvg of fvgs) {
+    if (fvg.candleIndex > breakIndex) break; // not known yet (no lookahead)
     if (fvg.gapLow < ob.high && ob.low < fvg.gapHigh) {
       zoneLow = ob.low;
       zoneHigh = ob.high;

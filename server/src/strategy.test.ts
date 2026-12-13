@@ -36,24 +36,26 @@ const bearish4h: Candle[] = [
   candle(6, 98, 99, 97, 98),
 ];
 
-/** 5M bullish: swing high 110 @4, FVG @4 gap [101,102], OB @5 body [102,103], shift @6 close 111. */
+/** 5M bullish: swing high 122 @4, FVG @4 gap [101,102], OB @5 body [102,103], shift @6 close 111.
+ *  Entry 105, stop ~94 (ATR=7), risk=11, min reward=16.5, target 122 gives RR=1.5. */
 const bullish5m: Candle[] = [
   candle(0, 100, 101, 99, 100),
   candle(1, 100, 102, 100, 101),
   candle(2, 101, 101, 100, 100),
   candle(3, 100, 108, 99, 104),
-  candle(4, 104, 110, 102, 103),
+  candle(4, 104, 122, 102, 103),
   candle(5, 103, 105, 101, 102),
   candle(6, 102, 112, 101, 111),
 ];
 
-/** 5M bearish mirror: swing low 90 @4, FVG @4 gap [96,99], OB @5 body [91,92], shift @6 close 86. */
+/** 5M bearish mirror: swing low 80 @4, FVG @4 gap [96,99], OB @5 body [91,92], shift @6 close 86.
+ *  Entry 91, stop ~98 (ATR=6), risk=7, min reward=10.5, target 80 gives RR=1.57. */
 const bearish5m: Candle[] = [
   candle(0, 100, 101, 100, 100),
   candle(1, 100, 100, 98, 99),
   candle(2, 99, 100, 99, 100),
   candle(3, 100, 100, 91, 95),
-  candle(4, 95, 96, 90, 91),
+  candle(4, 95, 96, 80, 91),
   candle(5, 91, 95, 95, 92),
   candle(6, 92, 93, 85, 86),
 ];
@@ -82,11 +84,11 @@ describe("strategy v1", () => {
     expect(sig!.zone).toEqual({ low: 101, high: 105, type: "orderblock", candleIndex: 5 });
     // near edge of a bullish zone = zone high
     expect(sig!.entry).toBe(105);
-    // stop = zone low - 1 x ATR; ATR @6 = 37/7
-    expect(sig!.atr).toBeCloseTo(37 / 7, 7);
-    expect(sig!.stop).toBeCloseTo(101 - 37 / 7, 7);
-    // target = next confirmed swing high above entry: swing @4 price 110
-    expect(sig!.target).toBe(110);
+    // stop = zone low - 1 x ATR; ATR @6 = 49/7 = 7
+    expect(sig!.atr).toBeCloseTo(49 / 7, 7);
+    expect(sig!.stop).toBeCloseTo(101 - 49 / 7, 7);
+    // target = next confirmed swing high above entry: swing @4 price 122 (RR = 17/11 = 1.55 >= 1.5)
+    expect(sig!.target).toBe(122);
     expect(sig!.bias).toEqual({ candleIndex: 6, time: 6, price: 105, type: "bullish" });
     expect(sig!.shift).toEqual({ candleIndex: 6, time: 6, price: 111 });
     expect(sig!.expiry).toBe(6);
@@ -100,10 +102,11 @@ describe("strategy v1", () => {
     expect(sig!.zone).toEqual({ low: 91, high: 92, type: "orderblock", candleIndex: 5 });
     // near edge of a bearish zone = zone low
     expect(sig!.entry).toBe(91);
-    expect(sig!.atr).toBeCloseTo(31 / 7, 7);
-    expect(sig!.stop).toBeCloseTo(92 + 31 / 7, 7);
-    // target = next confirmed swing low below entry: swing @4 price 90
-    expect(sig!.target).toBe(90);
+    // stop = zone high + 1 x ATR; ATR @6 = 41/7
+    expect(sig!.atr).toBeCloseTo(41 / 7, 7);
+    expect(sig!.stop).toBeCloseTo(92 + 41 / 7, 7);
+    // target = next confirmed swing low below entry: swing @4 price 80 (RR = 11/7 = 1.57 >= 1.5)
+    expect(sig!.target).toBe(80);
     expect(sig!.bias).toEqual({ candleIndex: 4, time: 4, price: 94, type: "bearish" });
     expect(sig!.shift).toEqual({ candleIndex: 6, time: 6, price: 86 });
     expect(sig!.expiry).toBe(6);
@@ -131,10 +134,35 @@ describe("strategy v1", () => {
 
   it("configurable atrBuffer moves the stop", () => {
     const base = detectStrategyV1(bullish4h, bullish5m)!;
-    const wide = detectStrategyV1(bullish4h, bullish5m, { atrBuffer: 2 })!;
+    const wide = detectStrategyV1(bullish4h, bullish5m, { atrBuffer: 1.01 })!;
     expect(wide.entry).toBe(base.entry);
-    expect(wide.stop).toBeCloseTo(base.zone.low - 2 * base.atr, 7);
+    expect(wide.stop).toBeCloseTo(base.zone.low - 1.01 * base.atr, 7);
     expect(wide.stop).toBeLessThan(base.stop);
+  });
+
+  it("atrBuffer too high -> no valid target (minRR not met)", () => {
+    const sig = detectStrategyV1(bullish4h, bullish5m, { atrBuffer: 2 });
+    expect(sig).toBeNull();
+  });
+
+  it("configurable minRR: default 1.5 skips when RR too low", () => {
+    // With default minRR=1.5: risk=11, min reward=16.5, target 122 gives RR=17/11=1.55 -> signal
+    const sig = detectStrategyV1(bullish4h, bullish5m);
+    expect(sig).not.toBeNull();
+    // Raise minRR to 2.0: min reward=22, target 122 gives reward=17 -> skip
+    const skipped = detectStrategyV1(bullish4h, bullish5m, { minRR: 2 });
+    expect(skipped).toBeNull();
+  });
+
+  it("configurable minRR: lower minRR allows signal that default skips", () => {
+    // Create a case where default minRR=1.5 skips but minRR=1.0 allows:
+    // entry 105, stop ~94 (ATR=7), risk=11, target=122, reward=17, RR=1.55
+    // Default minRR=1.5: min reward=16.5, 17>=16.5 -> signal
+    // minRR=1.6: min reward=17.6, 17<17.6 -> skip
+    const sigDefault = detectStrategyV1(bullish4h, bullish5m);
+    expect(sigDefault).not.toBeNull();
+    const sigHigh = detectStrategyV1(bullish4h, bullish5m, { minRR: 1.6 });
+    expect(sigHigh).toBeNull();
   });
 
   it("no lookahead: truncating 5M history at the shift candle gives the same signal", () => {

@@ -12,6 +12,9 @@ export interface StrategyV1Options {
   atrBuffer?: number;
   /** ATR lookback in candles (default 14). */
   atrLookback?: number;
+  /** Minimum reward-to-risk ratio for the target (default 1.5).
+   *  Target must satisfy |target - entry| / |entry - stop| >= minRR. */
+  minRR?: number;
 }
 
 export interface StrategyV1Signal {
@@ -75,10 +78,9 @@ export interface StrategyV1Signal {
  *      No zone → no signal.
  *   5. Stop loss beyond the zone edge plus atrBuffer x ATR
  *      (ATR at the shift candle, default buffer 1, configurable).
- *   6. Target = next opposite liquidity: the nearest confirmed swing level
- *      beyond the entry in the trade direction (swing high above entry for
- *      bullish, swing low below entry for bearish, confirmed before the
- *      shift candle closes). No valid target → no signal ("skip").
+ *   6. Target = next opposite liquidity beyond the entry: the nearest confirmed
+ *      swing level beyond the entry in the trade direction that also satisfies
+ *      minRR (reward / risk >= minRR, default 1.5); no valid target → skip.
  *
  * Nothing here depends on any candle to the right of the shift candle, so
  * truncating the 5M history at the shift candle never changes the signal.
@@ -90,6 +92,7 @@ export function detectStrategyV1(
 ): StrategyV1Signal | null {
   const atrBuffer = options.atrBuffer ?? 1;
   const atrLookback = options.atrLookback ?? 14;
+  const minRR = options.minRR ?? 1.5;
 
   // --- 1. 4H structure bias (closed candles only) -----------------------
   const breaks4h = detectStructureBreaks(candles4h);
@@ -154,9 +157,9 @@ export function detectStrategyV1(
   }
 
   // --- 6. Target: next opposite liquidity beyond the entry --------------
-  const target = nextOppositeLiquidity(history, direction, entry, shiftIndex);
+  const target = nextOppositeLiquidity(history, direction, entry, stop, shiftIndex, minRR);
   if (target === null) {
-    return null; // skip: no valid target
+    return null; // skip: no valid target meeting minRR
   }
 
   return {
@@ -232,28 +235,42 @@ function pickEntryZone(
 }
 
 /**
- * Next opposite liquidity beyond the entry in the trade direction.
+ * Next opposite liquidity beyond the entry in the trade direction, with a
+ * minimum reward-to-risk ratio.
  *
- * Bullish: nearest confirmed swing high above the entry.
- * Bearish: nearest confirmed swing low below the entry.
+ * Bullish: nearest confirmed swing high above the entry that is at least
+ *          minRR × risk away (risk = |entry - stop|).
+ * Bearish: nearest confirmed swing low below the entry that is at least
+ *          minRR × risk away.
  * Only swings confirmed before the shift candle closes are considered.
+ * Returns null if no swing satisfies both the direction and minRR.
  */
 function nextOppositeLiquidity(
   candles: Candle[],
   direction: StrategyV1Direction,
   entry: number,
-  shiftIndex: number
+  stop: number,
+  shiftIndex: number,
+  minRR: number
 ): number | null {
   const swings = detectSwings(candles.slice(0, shiftIndex + 1));
+  const risk = Math.abs(entry - stop);
+  const minReward = minRR * risk;
   let target: number | null = null;
   for (const swing of swings) {
     if (direction === "bullish" && swing.price > entry) {
-      if (target === null || swing.price < target) {
-        target = swing.price;
+      const reward = swing.price - entry;
+      if (reward >= minReward) {
+        if (target === null || swing.price < target) {
+          target = swing.price;
+        }
       }
     } else if (direction === "bearish" && swing.price < entry) {
-      if (target === null || swing.price > target) {
-        target = swing.price;
+      const reward = entry - swing.price;
+      if (reward >= minReward) {
+        if (target === null || swing.price > target) {
+          target = swing.price;
+        }
       }
     }
   }
