@@ -135,8 +135,10 @@ export function splitIndex(n: number): number {
   return Math.floor((n * 7) / 10);
 }
 
-/** Aggregate 5M candles into complete 4H buckets (epoch-aligned UTC 00/04/08/…).
- *  A bucket is kept only when it holds 48 bars, so no partial session is ever used. */
+/** Aggregate 5M candles into 4H buckets (epoch-aligned UTC 00/04/08/…).
+ *  Every bucket is built from the bars it holds, even when some 5M bars are
+ *  missing (session break, weekend gap, truncated source). No bucket is
+ *  dropped for being incomplete. */
 export function aggregate4h(candles: Candle[]): Candle[] {
   const buckets = new Map<number, Candle[]>();
   for (const c of candles) {
@@ -150,9 +152,6 @@ export function aggregate4h(candles: Candle[]): Candle[] {
   }
   const out: Candle[] = [];
   for (const [key, group] of buckets) {
-    if (group.length < 48) {
-      continue; // incomplete bucket (session break, weekend gap, truncated source)
-    }
     out.push({
       time: key * FOUR_HOUR_SEC,
       open: group[0].open,
@@ -348,13 +347,198 @@ export function runBacktest(
   let curObBull: OrderBlock | null = null;
   let curObBear: OrderBlock | null = null;
 
+  // Evaluate a potential signal at candle `i`. Returns null when any filter
+  // fails (incrementing the matching stat). It uses no `continue`, so the swing
+  // confirmation at the bottom of the loop still runs on every candle.
+  function evaluateSignal(
+    candle: Candle,
+    cutoff: number,
+    i: number
+  ): StrategyV1Signal | null {
+    filterStats.totalSignalsConsidered++;
+
+    // --- Filter 1: 4H bias (pre-computed, time-filtered by pointer) ----
+    while (
+      breaks4hPtr < allBreaks4h.length &&
+      bars4h[allBreaks4h[breaks4hPtr].candleIndex].time + FOUR_HOUR_SEC <= cutoff
+    ) {
+      breaks4hPtr++;
+    }
+    if (breaks4hPtr === 0) {
+      filterStats.noBias++;
+      return null;
+    }
+    const direction: StrategyV1Direction = allBreaks4h[breaks4hPtr - 1].type;
+
+    // --- Filter 2: 4H liquidity sweep in bias direction ----------------
+    while (
+      sweeps4hPtr < allSweeps4h.length &&
+      bars4h[allSweeps4h[sweeps4hPtr].candleIndex].time + FOUR_HOUR_SEC <= cutoff
+    ) {
+      const sweep = allSweeps4h[sweeps4hPtr++];
+      if (sweep.side === "buy-side") {
+        lastBuySweep = sweep;
+      } else {
+        lastSellSweep = sweep;
+      }
+    }
+    const sweep = direction === "bullish" ? lastBuySweep : lastSellSweep;
+    if (!sweep) {
+      filterStats.noSweep++;
+      return null;
+    }
+
+    // --- Filter 3: 5M structure shift in bias direction ----------------
+    const shift =
+      direction === "bullish" ? lastBullishBreak : lastBearishBreak;
+    if (!shift) {
+      filterStats.noShift++;
+      return null;
+    }
+    const shiftIndex = shift.index;
+
+    // --- All cheap filters passed: advance entry-zone pointers ---------
+    while (
+      fvgBullPtr < fvgBull.length &&
+      fvgBull[fvgBullPtr].candleIndex < shiftIndex
+    ) {
+      curFvgBull = fvgBull[fvgBullPtr++];
+    }
+    while (
+      fvgBearPtr < fvgBear.length &&
+      fvgBear[fvgBearPtr].candleIndex < shiftIndex
+    ) {
+      curFvgBear = fvgBear[fvgBearPtr++];
+    }
+    while (
+      obBullPtr < obBull.length &&
+      obBull[obBullPtr].candleIndex < shiftIndex
+    ) {
+      const ob = obBull[obBullPtr++];
+      if (curObBull === null || ob.candleIndex > curObBull.candleIndex) {
+        curObBull = ob; // first block of the new max-index group
+      }
+    }
+    while (
+      obBearPtr < obBear.length &&
+      obBear[obBearPtr].candleIndex < shiftIndex
+    ) {
+      const ob = obBear[obBearPtr++];
+      if (curObBear === null || ob.candleIndex > curObBear.candleIndex) {
+        curObBear = ob; // first block of the new max-index group
+      }
+    }
+
+    const fvg = direction === "bullish" ? curFvgBull : curFvgBear;
+    const ob = direction === "bullish" ? curObBull : curObBear;
+    let zone: {
+      low: number;
+      high: number;
+      type: "fvg" | "orderblock";
+      candleIndex: number;
+    } | null = null;
+    if (fvg !== null && (ob === null || fvg.candleIndex >= ob.candleIndex)) {
+      zone = {
+        low: fvg.gapLow,
+        high: fvg.gapHigh,
+        type: "fvg",
+        candleIndex: fvg.candleIndex,
+      };
+    } else if (ob !== null) {
+      zone = {
+        low: ob.zoneLow,
+        high: ob.zoneHigh,
+        type: "orderblock",
+        candleIndex: ob.candleIndex,
+      };
+    } else {
+      filterStats.noZone++;
+      return null;
+    }
+
+    // One trade per zone: skip if this zone was already used.
+    const zoneKey = `${zone.candleIndex}:${zone.type}`;
+    if (usedZones.has(zoneKey)) {
+      filterStats.noZone++; // zone already consumed
+      return null;
+    }
+
+    // --- Stop loss: beyond zone edge + atrBuffer x ATR ------------------
+    const atr = atrAt(train, shiftIndex, atrLookback);
+    let entry: number;
+    let stop: number;
+    if (direction === "bullish") {
+      entry = zone.high;
+      stop = zone.low - atrBuffer * atr;
+    } else {
+      entry = zone.low;
+      stop = zone.high + atrBuffer * atr;
+    }
+
+    // --- Target: next opposite liquidity meeting minRR ------------------
+    // Scan the swings confirmed before the shift (ascending candleIndex,
+    // so the scan can stop once the shift index is reached). No copies.
+    let target: number | null = null;
+    const risk = Math.abs(entry - stop);
+    const minReward = minRR * risk;
+    for (const swing of allSwings5m) {
+      if (swing.candleIndex >= shiftIndex) {
+        break;
+      }
+      if (direction === "bullish" && swing.price > entry) {
+        const reward = swing.price - entry;
+        if (reward >= minReward && (target === null || swing.price < target)) {
+          target = swing.price;
+        }
+      } else if (direction === "bearish" && swing.price < entry) {
+        const reward = entry - swing.price;
+        if (reward >= minReward && (target === null || swing.price > target)) {
+          target = swing.price;
+        }
+      }
+    }
+    if (target === null) {
+      filterStats.noTarget++;
+      return null;
+    }
+
+    return {
+      strategy: "v1",
+      version: 1,
+      direction,
+      type: "limit",
+      entry,
+      stop,
+      target,
+      atr,
+      zone: {
+        low: zone.low,
+        high: zone.high,
+        type: zone.type,
+        candleIndex: zone.candleIndex,
+      },
+      bias: {
+        candleIndex: allBreaks4h[breaks4hPtr - 1].candleIndex,
+        time: allBreaks4h[breaks4hPtr - 1].time,
+        price: allBreaks4h[breaks4hPtr - 1].price,
+        type: direction,
+      },
+      shift: {
+        candleIndex: shift.index,
+        time: shift.time,
+        price: shift.price,
+      },
+      expiry: train[shiftIndex].time,
+    };
+  }
+
   for (let i = 2; i < train.length; i++) {
     const candle = train[i];
     const cutoff = candle.time;
 
     // --- Incremental 5M break detection (candle i closes now) -----------
     // Test candle i's close against swings confirmed before it closes
-    // (candles <= i-2, already reflected in maxSwingHigh / minSwingLow).
+    // (candles <= i-2, already reflected in minSwingHigh / maxSwingLow).
     let foundBullish = false;
     let foundBearish = false;
     if (minSwingHigh !== null && candle.close > minSwingHigh) {
@@ -367,186 +551,16 @@ export function runBacktest(
     }
     const isBreak = foundBullish || foundBearish;
 
+    // --- Signal evaluation: only when no order is active and a break occurs.
+    // evaluateSignal returns null on any filter failure; no `continue` is used,
+    // so the swing confirmation below always runs on this candle.
     if (!active && isBreak) {
-      filterStats.totalSignalsConsidered++;
-
-      // --- Filter 1: 4H bias (pre-computed, time-filtered by pointer) ----
-      while (
-        breaks4hPtr < allBreaks4h.length &&
-        bars4h[allBreaks4h[breaks4hPtr].candleIndex].time + FOUR_HOUR_SEC <= cutoff
-      ) {
-        breaks4hPtr++;
+      const sig = evaluateSignal(candle, cutoff, i);
+      if (sig !== null) {
+        signals.push(sig);
+        usedZones.add(`${sig.zone.candleIndex}:${sig.zone.type}`);
+        active = { sig, placedAt: i + 1, filled: false, fillIndex: null, entryEff: null };
       }
-      if (breaks4hPtr === 0) {
-        filterStats.noBias++;
-        continue;
-      }
-      const direction: StrategyV1Direction = allBreaks4h[breaks4hPtr - 1].type;
-
-      // --- Filter 2: 4H liquidity sweep in bias direction ----------------
-      while (
-        sweeps4hPtr < allSweeps4h.length &&
-        bars4h[allSweeps4h[sweeps4hPtr].candleIndex].time + FOUR_HOUR_SEC <= cutoff
-      ) {
-        const sweep = allSweeps4h[sweeps4hPtr++];
-        if (sweep.side === "buy-side") {
-          lastBuySweep = sweep;
-        } else {
-          lastSellSweep = sweep;
-        }
-      }
-      const sweep = direction === "bullish" ? lastBuySweep : lastSellSweep;
-      if (!sweep) {
-        filterStats.noSweep++;
-        continue;
-      }
-
-      // --- Filter 3: 5M structure shift in bias direction ----------------
-      const shift =
-        direction === "bullish" ? lastBullishBreak : lastBearishBreak;
-      if (!shift) {
-        filterStats.noShift++;
-        continue;
-      }
-      const shiftIndex = shift.index;
-
-      // --- All cheap filters passed: advance entry-zone pointers ---------
-      while (
-        fvgBullPtr < fvgBull.length &&
-        fvgBull[fvgBullPtr].candleIndex < shiftIndex
-      ) {
-        curFvgBull = fvgBull[fvgBullPtr++];
-      }
-      while (
-        fvgBearPtr < fvgBear.length &&
-        fvgBear[fvgBearPtr].candleIndex < shiftIndex
-      ) {
-        curFvgBear = fvgBear[fvgBearPtr++];
-      }
-      while (
-        obBullPtr < obBull.length &&
-        obBull[obBullPtr].candleIndex < shiftIndex
-      ) {
-        const ob = obBull[obBullPtr++];
-        if (curObBull === null || ob.candleIndex > curObBull.candleIndex) {
-          curObBull = ob; // first block of the new max-index group
-        }
-      }
-      while (
-        obBearPtr < obBear.length &&
-        obBear[obBearPtr].candleIndex < shiftIndex
-      ) {
-        const ob = obBear[obBearPtr++];
-        if (curObBear === null || ob.candleIndex > curObBear.candleIndex) {
-          curObBear = ob; // first block of the new max-index group
-        }
-      }
-
-      const fvg = direction === "bullish" ? curFvgBull : curFvgBear;
-      const ob = direction === "bullish" ? curObBull : curObBear;
-      let zone: {
-        low: number;
-        high: number;
-        type: "fvg" | "orderblock";
-        candleIndex: number;
-      } | null = null;
-      if (fvg !== null && (ob === null || fvg.candleIndex >= ob.candleIndex)) {
-        zone = {
-          low: fvg.gapLow,
-          high: fvg.gapHigh,
-          type: "fvg",
-          candleIndex: fvg.candleIndex,
-        };
-      } else if (ob !== null) {
-        zone = {
-          low: ob.zoneLow,
-          high: ob.zoneHigh,
-          type: "orderblock",
-          candleIndex: ob.candleIndex,
-        };
-      } else {
-        filterStats.noZone++;
-        continue;
-      }
-
-      // One trade per zone: skip if this zone was already used.
-      const zoneKey = `${zone.candleIndex}:${zone.type}`;
-      if (usedZones.has(zoneKey)) {
-        filterStats.noZone++; // zone already consumed
-        continue;
-      }
-
-      // --- Stop loss: beyond zone edge + atrBuffer x ATR ------------------
-      const atr = atrAt(train, shiftIndex, atrLookback);
-      let entry: number;
-      let stop: number;
-      if (direction === "bullish") {
-        entry = zone.high;
-        stop = zone.low - atrBuffer * atr;
-      } else {
-        entry = zone.low;
-        stop = zone.high + atrBuffer * atr;
-      }
-
-      // --- Target: next opposite liquidity meeting minRR ------------------
-      // Scan the swings confirmed before the shift (ascending candleIndex,
-      // so the scan can stop once the shift index is reached). No copies.
-      let target: number | null = null;
-      const risk = Math.abs(entry - stop);
-      const minReward = minRR * risk;
-      for (const swing of allSwings5m) {
-        if (swing.candleIndex >= shiftIndex) {
-          break;
-        }
-        if (direction === "bullish" && swing.price > entry) {
-          const reward = swing.price - entry;
-          if (reward >= minReward && (target === null || swing.price < target)) {
-            target = swing.price;
-          }
-        } else if (direction === "bearish" && swing.price < entry) {
-          const reward = entry - swing.price;
-          if (reward >= minReward && (target === null || swing.price > target)) {
-            target = swing.price;
-          }
-        }
-      }
-      if (target === null) {
-        filterStats.noTarget++;
-        continue;
-      }
-
-      const sig: StrategyV1Signal = {
-        strategy: "v1",
-        version: 1,
-        direction,
-        type: "limit",
-        entry,
-        stop,
-        target,
-        atr,
-        zone: {
-          low: zone.low,
-          high: zone.high,
-          type: zone.type,
-          candleIndex: zone.candleIndex,
-        },
-        bias: {
-          candleIndex: allBreaks4h[breaks4hPtr - 1].candleIndex,
-          time: allBreaks4h[breaks4hPtr - 1].time,
-          price: allBreaks4h[breaks4hPtr - 1].price,
-          type: direction,
-        },
-        shift: {
-          candleIndex: shift.index,
-          time: shift.time,
-          price: shift.price,
-        },
-        expiry: train[shiftIndex].time,
-      };
-
-      signals.push(sig);
-      usedZones.add(zoneKey);
-      active = { sig, placedAt: i + 1, filled: false, fillIndex: null, entryEff: null };
     }
 
     if (active) {
@@ -555,10 +569,7 @@ export function runBacktest(
         unfilled++;
         active = null;
       }
-      if (!active) {
-        continue; // order just expired
-      }
-      if (!active.filled && active.placedAt <= i) {
+      if (active && !active.filled && active.placedAt <= i) {
         const fill = tryFill(active.sig, train[i], slippage);
         if (fill !== null) {
           active.filled = true;
@@ -566,7 +577,8 @@ export function runBacktest(
           active.entryEff = fill;
         }
       }
-      if (active.filled && active.fillIndex !== null && i > active.fillIndex) {
+      // Check stop/target starting on the fill candle itself (not only after it).
+      if (active && active.filled && active.fillIndex !== null && i >= active.fillIndex) {
         const entryEff = active.entryEff as number;
         const stopEff =
           active.sig.direction === "bullish"
@@ -608,17 +620,17 @@ export function runBacktest(
     }
 
     // --- Confirm candle i-1 as a swing now that candle i has closed -------
-    if (i >= 2) {
-      const swing = detectSwingAt(train, i - 1);
-      if (swing) {
-        if (swing.type === "high") {
-          if (minSwingHigh === null || swing.price < minSwingHigh) {
-            minSwingHigh = swing.price; // lowest high is the easiest to break
-          }
-        } else {
-          if (maxSwingLow === null || swing.price > maxSwingLow) {
-            maxSwingLow = swing.price; // highest low is the easiest to break
-          }
+    // Runs on every candle, even when a signal was filtered out or an order
+    // expired, so swing state is never skipped by a `continue`.
+    const swing = detectSwingAt(train, i - 1);
+    if (swing) {
+      if (swing.type === "high") {
+        if (minSwingHigh === null || swing.price < minSwingHigh) {
+          minSwingHigh = swing.price; // lowest high is the easiest to break
+        }
+      } else {
+        if (maxSwingLow === null || swing.price > maxSwingLow) {
+          maxSwingLow = swing.price; // highest low is the easiest to break
         }
       }
     }
@@ -827,8 +839,8 @@ if (requireMain && requireMain.main === module) {
       validationErrors++;
     }
 
-    // Check exit after fill
-    if (exitIdx !== null && fillIdx !== null && exitIdx <= fillIdx) {
+    // Check exit after fill (exit on the fill candle itself is allowed).
+    if (exitIdx !== null && fillIdx !== null && exitIdx < fillIdx) {
       console.log(`  ERROR: Signal c${shiftIdx} exited at c${exitIdx} (not after fill c${fillIdx})`);
       validationErrors++;
     }
