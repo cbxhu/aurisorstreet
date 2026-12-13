@@ -57,7 +57,7 @@ describe("detectLiquiditySweeps", () => {
     expect(detectLiquiditySweeps(candles)).toEqual([]);
   });
 
-  it("detects a buy-side sweep of equal highs within 0.1 x ATR (no swings)", () => {
+  it("ignores equal highs that are not swing points", () => {
     const candles: Candle[] = [
       c(1, 100, 100, 99.5, 100),
       c(2, 100, 100, 99.5, 100), // equal high with candle 1
@@ -65,17 +65,7 @@ describe("detectLiquiditySweeps", () => {
     ];
 
     const sweeps = detectLiquiditySweeps(candles);
-    expect(sweeps).toEqual([
-      {
-        side: "buy-side",
-        candleIndex: 2,
-        time: 3,
-        wickPrice: 100.05,
-        level: 100,
-        close: 99.9,
-        atr: expect.any(Number),
-      },
-    ]);
+    expect(detectLiquiditySweeps(candles)).toEqual([]);
   });
 
   it("does not sweep when the equal high is beyond 0.1 x ATR", () => {
@@ -97,7 +87,7 @@ describe("detectLiquiditySweeps", () => {
     expect(detectLiquiditySweeps(candles)).toEqual([]);
   });
 
-  it("sweep of a sell-side equal low within 0.1 x ATR", () => {
+  it("ignores equal lows that are not swing points", () => {
     const candles: Candle[] = [
       c(1, 100, 100.5, 99, 100),
       c(2, 100, 100.5, 99, 100), // equal low with candle 1
@@ -105,16 +95,6 @@ describe("detectLiquiditySweeps", () => {
     ];
 
     const sweeps = detectLiquiditySweeps(candles);
-    expect(sweeps).toEqual([
-      {
-        side: "sell-side",
-        candleIndex: 2,
-        time: 3,
-        wickPrice: 98.95,
-        level: 99,
-        close: 100.1,
-        atr: expect.any(Number),
-      },
-    ]);
+    expect(detectLiquiditySweeps(candles)).toEqual([]);
   });
 });

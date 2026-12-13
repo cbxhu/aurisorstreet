@@ -29,10 +29,8 @@ export interface LiquiditySweepOptions {
  *   - Above a high  → buy-side  sweep (sell-side stops above highs taken out)
  *   - Below a low   → sell-side sweep (buy-side stops below lows taken out)
  *
- * Levels are:
- *   1. Confirmed swings (swing highs / swing lows), exact levels.
- *   2. Equal highs / lows: a prior candle's high / low within 0.1 x ATR of
- *      the current candle's high / low.
+ * Levels are confirmed swing highs / lows only, so "equal highs / lows"
+ * count only when they are real swing points.
  *
  * Candles are processed in the order they close. When candle i closes it is
  * tested only against swings confirmed *before* it closes (candles <= i-2),
@@ -55,18 +53,11 @@ export function detectLiquiditySweeps(
   for (let i = 0; i < candles.length; i++) {
     const candle = candles[i];
     const a = atr(candles, i, lookback);
-    const tol = 0.1 * a;
 
     // --- Buy-side: wick above a high, close back inside -------------------
     const buyLevels: number[] = [];
     for (const p of confirmedSwingHighs) {
       if (!buyLevels.includes(p)) buyLevels.push(p);
-    }
-    for (let j = 0; j < i; j++) {
-      const h = candles[j].high;
-      if (Math.abs(h - candle.high) <= tol && !buyLevels.includes(h)) {
-        buyLevels.push(h);
-      }
     }
     for (const level of buyLevels) {
       if (candle.high > level && candle.close <= level) {
@@ -86,12 +77,6 @@ export function detectLiquiditySweeps(
     const sellLevels: number[] = [];
     for (const p of confirmedSwingLows) {
       if (!sellLevels.includes(p)) sellLevels.push(p);
-    }
-    for (let j = 0; j < i; j++) {
-      const l = candles[j].low;
-      if (Math.abs(l - candle.low) <= tol && !sellLevels.includes(l)) {
-        sellLevels.push(l);
-      }
     }
     for (const level of sellLevels) {
       if (candle.low < level && candle.close >= level) {
