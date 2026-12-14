@@ -35,6 +35,7 @@ input bool   RuleIthBias     = false; // 4H ITH/ITL structure must agree
 input bool   RuleDisrespect  = false; // Shift closes through opposing OB
 input bool   RuleHtfTarget   = false; // Target 4H swing
 input bool   RuleTrail       = false; // Trail stop behind 1M swings
+input bool   RuleHtfZone     = false; // Price must tap unbroken 1H FVG/OB in bias dir first
 
 struct Zone    { double lo, hi; int idx; bool isFvg; };
 struct Fvg     { int dir; double lo, hi; int idx; bool breakAway; };

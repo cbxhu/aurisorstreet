@@ -1,0 +1,189 @@
+ICT/SMC BOOK
+Order block:-
+The presenter outlines a systematic approach for identifying and trading 'Order Blocks' based on ICT concepts. Here is the step-by-step strategy shared:
+
+1. Identify Market Trend
+Determine if the market is in an uptrend or downtrend, as this dictates which candle type to look for:
+Uptrend: Focus on the selling candle immediately preceding the buying move as your order block.
+Downtrend: Focus on the buying candle immediately preceding the selling move as your order block.
+
+2. Verify Key Criteria
+Before marking a block, ensure it meets the following technical conditions:
+Key Point Location: The order block should form at a significant liquidity point or support/resistance level, such as previous sessions' highs/lows, or old highs/lows.
+Structure Break: The price must forcefully break the structure (high in an uptrend, low in a downtrend) after the order block candle to validate it.
+
+3. Mark the Order Block
+
+Drawing the Zone: Mark the entire body-to-body area of the identified candle.
+Adjustment for FVG: If the wick of the order block candle overlaps with a Fair Value Gap (FVG), you can refine the entry zone to include only the wick, rather than the entire candle.
+
+4. Entry and Probability
+The Test: Wait for the market to return and tap into the marked order block to fulfill the pending orders of "big players".
+Risk Management: The strategy is based on probability; the author notes that if the price closes beyond 50% of the order block body, it may be a trap and the trade setup should be considered invalid.
+
+Mitigation Block:-
+The speaker explains a trading strategy focused on identifying Mitigation Blocks using ICT (Inner Circle Trader) concepts. Here is the step-by-step process outlined:
+
+Step-by-Step Strategy
+
+1. Identify the Trend & Swing Failure Pattern:
+For a downward trend, observe the price action. The market should go up, move down, and then attempt to move back up but fail to break the previous high (this is the Swing Failure Pattern).
+Crucially, the high must not be broken.
+
+2. Locate the Order Block:
+When the market drops, look for the established order block created during that movement.
+The strategy emphasizes waiting for the price to tap into this specific order block rather than trading random support or resistance levels.
+
+3. Confirm with Fair Value Gap (FVG) Overlap:
+Add a final confirmation layer: the order block you identified must overlap with a Fair Value Gap (FVG).
+This confluence of the order block and FVG creates the "Mitigation Block," which the speaker considers a high-probability or "A+ setup."
+
+4. Execute the Trade:
+Wait for the market to return and tap the Mitigation Block zone.
+Once the price taps into this zone, it is expected to continue the trend (e.g., fall back down in a downtrend).
+
+Key Advice:-
+Higher Timeframes: Always mark your zones (order blocks, mitigation blocks, rejection blocks) on higher timeframes.
+Lower Timeframes: Use lower timeframes exclusively for spotting the specific entry pattern.
+
+Liquidity Pools:
+Step-by-Step Strategy
+
+1. Identify Retail Liquidity:
+Equal Highs/Lows: Liquidity (stop-loss orders) lies just above the equal highs or just below the equal lows. When the market taps these areas repeatedly, retailers often assume these levels will hold, placing their stop-loss orders directly beyond them. understand why the market makers hunt liquidity.
+Trend Lines: Liquidity is found behind or on the other side of the trend line. Traders who buy or sell along a trend line place their stop-losses beyond the line, which big players then target to fill their own large orders. See how to identify trend line liquidity
+Swing Highs/Lows: Liquidity resides just above the swing high (for sell-side liquidity) or just below the swing low (for buy-side liquidity). These are the specific areas where retail traders typically set their protective stop-losses, making them prime targets for institutional orders.
+
+2. Spot Institutional Zones:
+Identify Order Blocks near these liquidity areas where large players execute their massive positions.
+
+3. Wait for the 'Sweep':
+Avoid trading at standard support/resistance levels. Wait for the price to aggressively break through these zones to hunt the stop losses.
+
+4. Confirm and Rebalance:
+Look for a Market Structure Shift on lower time frames following the sweep. The market often fills an 'Imbalance' (Fair Value Gap) created during this move before heading in the intended direction.
+
+Strategic Advice:
+
+Master the Foundation: The speaker stresses that consistent success relies on mastering basic concepts, not just advanced tactics.
+Adopt Institutional Thinking: Stop trading like a retailer by avoiding popular entry points, choosing instead to wait for the market to trap the crowd.
+Leverage Higher Time Frames: Always determine the primary market bias using higher time frames, even when trading on lower intervals.
+Utilize Time Fractals: The strategy is applicable across all timeframes, from one minute to one week.
+
+FVG, BAG, BPR, BISI/SIBI, LIQUIDITY VOID, VOLUME IMBALANCE
+Core Trading Concepts
+
+Fair Value Gap (FVG): Identified using three consecutive candles. For a bearish FVG, mark the low of the 1st candle and the high of the 3rd. For a bullish FVG, mark the high of the 1st and low of the 3rd. Crucial Rule: The 3rd candle must close within the 2nd candle's range to be valid.
+
+Break Away Gap (BAG): Unlike an FVG, the 3rd candle closes outside the 2nd candle's range. The speaker advises that the market typically does not return to fill a BAG; it acts as a signal of strong momentum rather than a support/resistance zone.
+
+Balanced Price Range (BPR): Occurs when bullish and bearish FVGs overlap and the price sticks between them. This creates a highly significant zone for potential market reactions.
+
+Liquidity Voids: These are sudden price gaps often caused by news events where no actual trading occurred. The market often seeks to return to these areas to "fill" the void.
+
+Volume Imbalance: Identified when a new candle opens with a gap relative to the previous candle's closing price, signaling an imbalance in trading activity that the market may aim to correct.
+
+Key Expert Advice
+
+Higher Time Frame Context: If a setup looks like a "Break Away Gap" on a lower time frame, check a higher time frame (e.g., daily). It may appear as a legitimate FVG there.
+
+Confluence: Trading zones become significantly stronger when combined with other concepts like Order Blocks or Breaker Blocks.
+
+Magnet Effect: Real FVGs act as magnets, pulling the price back to them before initiating a major move (the "rocket" phase).
+
+SWING HIGHS/LOWS
+1. Identifying Swing Points:
+
+The Three-Candle Rule: A Swing High is identified by a three-candle formation where the middle candle is the highest. Conversely, a Swing Low is formed by a three-candle sequence where the middle candle is the lowest.
+Contextual Importance: Traders must understand that in a bearish trend, the market typically breaks Swing Lows, while in a bullish trend, it breaks Swing Highs.
+
+2. Multi-Timeframe Analysis:-
+
+The Fractal Nature of Markets: If a swing point is broken unexpectedly, it is often due to the market reacting to a higher timeframe's structure (e.g., a 5-minute swing being broken because the price is tapping into a 15-minute order block).
+
+Key Advice: Always analyze the higher timeframe context (1-hour, 4-hour, or Daily) to understand why the price is moving. Do not focus solely on lower timeframes (1-minute or 5-minute) as they are filled with 'noise' and liquidity traps.
+
+3. Institutional Liquidity & Order Blocks:-
+
+Liquidity Manipulation: The market often sweeps liquidity resting above or below swing points to hit stop losses before moving in the intended direction.
+Order Blocks & FVG: Identify the Fair Value Gap (FVG) and Order Blocks (the last selling candle before a major buy, or vice versa) on higher timeframes. The price often returns to these zones to mitigate positions before continuing the trend.
+
+4. Step-by-Step Execution Strategy:-
+
+1. Higher Timeframe Bias: Start on the Daily or 4-Hour timeframe to determine the overall market direction and identify major liquidity zones (FVGS and Mitigation Blocks).
+2. Top-Down Refinement: Move to the 1-Hour timeframe to find the 'curve'-the transition where bearish order flows might be shifting to bullish (or vice versa).
+3. Lower Timeframe Confirmation: Drop to the 5-Minute timeframe to see the rejection of an FVG or order block. Look for the 'disrespect' of opposing order blocks (where a bearish FVG is ignored/broken by a bullish expansion), confirming institutional entry.
+4. Targeting: Use identified higher timeframe Swing Highs/Lows as your ultimate profit targets.
+
+Key Professional Advice
+
+Master the Time: The creator emphasizes that time is a 'game. You cannot master this strategy through short videos alone; it requires deep practice, taking notes, and observing how price action behaves on real charts.
+Avoid Traps: Never chase a move just because a trend appears to have shifted on a very low timeframe. Wait for the higher timeframe structure to confirm the bias.
+
+ADVANCED MARJET STRUCTURE (STH/STL AND ITH/ITL):-
+
+Key ICT Terminology Defined
+
+Short-Term High (STH) / Low (STL):
+A 3-candle pattern where the middle candle is the highest (STH) or lowest (STL) of the three.
+
+Intermediate-Term High (ITH) / Low (ITL):
+Formed when a series of STLs or STHs are confirmed by subsequent 3-candle patterns. These act as significant structural points.
+
+Time Fractal: The principle that market structures (like STLs or ITHs) repeat across different timeframes. A low that is "Short-Term" on a Weekly chart may be "Intermediate-Term" on a Daily chart.
+
+Bias: The overall directional outlook of the market. If the bias is bullish, the market will continuously break ITHs.
+
+Fair Value Gap (FVG): An imbalance in price action representing a liquidity void that the market often seeks to fill.
+
+Mitigation Block: A price area where previous order blocks are "mitigated" or retested, often overlapping with FVGs to provide high-probability entry zones.
+
+The Step-by-Step Strategy
+
+1. Analyze Higher Timeframes: Identify the overall market bias. If the bias is up, the market aims to break ITHs.
+2. Identify Structural Points: Map out the STL and ITH formations. During a trend, the market will create and respect STLs without forming a full ITL, allowing you to trail stop-losses.
+3. Wait for the Retracement: Once the higher-timeframe bias is met (the market "is done"), expect a large retracement to form a new ITL.
+4. Refine with Lower Timeframes: Drop to lower timeframes (e.g., from 4-hour to 15-minute) to spot the exact moment a higher-timeframe STH becomes an ITH, signaling the start of a reversal or correction.
+5. Execute at Entry Zones: Look for price to tap into an FVG or Mitigation Block in the higher timeframe, then wait for a structural shift (confirmation of ITH) on the lower timeframe to trigger your entry.
+
+Key Advice
+
+Don't Rush: Do not attempt to trade against the higher-timeframe trend until you see a confirmed ITH on a lower timeframe.
+Observe Fractals: Understanding that a weekly structure is just a collection of daily/hourly structures is crucial for success.
+Practice Consistency: These concepts require significant chart time to master; avoid looking for "get-rich-quick" shortcuts.
+
+INTERNAL/EXTERNAL RANGE LIQUIDITY:-
+Definitions of ICT Terminology
+
+External Liquidity:
+Refers to liquidity resting at the structural extremes, specifically Swing Highs and Swing Lows. These are the areas where stop losses for retail traders are often placed.
+
+Internal Liquidity:
+Refers to price inefficiencies or "fair value" zones within a price leg, primarily identified through Fair Value Gaps (FVG) and Order Blocks (OB).
+
+Fair Value Gap (FVG) / Imbalance: A space in price action where there is a lack of efficient two-sided trading, often acting as a magnet for price to return and "rebalance".
+
+Order Block (OB): Specific price levels where institutional "Smart Money" has historically placed significant buy or sell orders.
+
+Mitigation Block: A type of order block that fails to make a new high or low, often used to mitigate losses; the speaker considers it a "first line of defense."
+
+MSS (Market Structure Shift): A change in the character of the market where price breaks through a key structural point, signaling a potential trend reversal or continuation.
+
+Step-by-Step Strategy
+
+1. Identify Market Bias: Determine the prevailing direction of the market on a higher timeframe (e.g., 1-hour chart).
+
+2. Identify Liquidity: Map out the external structural highs and lows. Look for internal imbalances (FVG/OB) within the current price leg.
+
+3. Wait for External Liquidity Sweep: Allow the market to take out an external liquidity point (swing high/low). This is often the "trap" that initiates the move to internal liquidity.
+
+4. Refine Entry on Lower Timeframe: Drop to a lower timeframe (e.g., 5-minute or 1-minute) to watch for a Market Structure Shift (MSS) following the liquidity sweep.
+
+5. Execute Trade: Enter at the internal liquidity zone (FVG or OB) once the market returns to it. Place your stop loss (SL) above/below the structure and set your target at the next external liquidity point.
+
+Key Advice
+
+Avoid Inefficient Legs: If a price leg does not contain an FVG or Order Block, the speaker advises avoiding it entirely, as it lacks a clear "internal" target (3:06-3:37).
+
+Timeframe Alignment: Always align your analysis across multiple timeframes; what happens on a higher timeframe can be broken down into repeatable patterns on a lower one.
+Market Behavior: Market movement is cyclic (External to Internal, then Internal back to External).

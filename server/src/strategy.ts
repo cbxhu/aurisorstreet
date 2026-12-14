@@ -16,6 +16,8 @@ export interface StrategyV1Options {
   minRR?: number;
   /** A 4H sweep stays valid for this many 4H candles (default 6, an assumption). */
   sweepExpiryBars?: number;
+  /** Require price to tap an unbroken 1H FVG or OB in bias direction before entry. */
+  ruleHtfZone?: boolean;
 }
 
 export interface StrategyV1Signal {
@@ -67,9 +69,11 @@ export interface FilterStats {
   noZone: number;
   pastEntry: number;
   noTarget: number;
+  noHtfZone: number;
 }
 
 const FOUR_HOURS = 4 * 60 * 60;
+const ONE_HOUR = 60 * 60;
 /** 4H bars searched for sweep levels. */
 const SWEEP_WINDOW = 200;
 
@@ -78,6 +82,23 @@ interface Zone {
   high: number;
   type: "fvg" | "orderblock";
   candleIndex: number;
+}
+
+/** 1H zone that can be tapped by price. */
+interface HtfZone {
+  low: number;
+  high: number;
+  type: "fvg" | "orderblock";
+  /** 1H bar index where the zone was formed. */
+  h1Index: number;
+  /** 5M candle index where the zone was formed (for reference). */
+  m5Index: number;
+  /** Direction of the zone (bullish/bearish). */
+  direction: StrategyV1Direction;
+  /** Whether price has tapped this zone. */
+  tapped: boolean;
+  /** Whether the zone is broken (invalidated). */
+  broken: boolean;
 }
 
 /**
@@ -89,7 +110,7 @@ export class StrategyEngine {
   readonly bars4h: Candle[] = [];
   readonly filterStats: FilterStats = {
     totalSignalsConsidered: 0, noBias: 0, noSweep: 0, noShift: 0,
-    noZone: 0, pastEntry: 0, noTarget: 0,
+    noZone: 0, pastEntry: 0, noTarget: 0, noHtfZone: 0,
   };
   breaks5m = 0;
   breaks4h = 0;
@@ -106,6 +127,16 @@ export class StrategyEngine {
   private readonly seenBlocks = new Set<string>();
   private readonly usedZones = new Set<string>();
 
+  // 1H timeframe tracking
+  private formingH1: Candle | null = null;
+  private readonly bars1h: Candle[] = [];
+  private readonly h1 = new StructureTracker();
+  private readonly h1Fvg: FairValueGap[] = [];
+  private readonly h1Blocks: Record<StrategyV1Direction, Zone | null> = { bullish: null, bearish: null };
+  private readonly seenH1Blocks = new Set<string>();
+  private readonly htfZones: HtfZone[] = [];
+  private lastHtfZoneCheck = -1; // 5M candle index of last HTF zone tap check
+
   constructor(private readonly options: StrategyV1Options = {}) {}
 
   /**
@@ -114,6 +145,7 @@ export class StrategyEngine {
    */
   push(candle: Candle, canTrade = true): StrategyV1Signal | null {
     this.add4h(candle);
+    this.add1h(candle);
     const i = this.candles.push(candle) - 1;
     const fvg = detectFvgAt(this.candles, i);
     if (fvg) this.fvgs.push(fvg);
@@ -121,6 +153,9 @@ export class StrategyEngine {
     const breaks = this.m5.update(this.candles, i);
     this.breaks5m += breaks.length;
     for (const { type } of breaks) this.addBlock(type, i);
+
+    // Update HTF zones with current candle (check for broken zones)
+    this.updateHtfZones(candle);
 
     if (!canTrade || breaks.length === 0) return null;
     const stats = this.filterStats;
@@ -137,6 +172,12 @@ export class StrategyEngine {
     // The shift must be a NEW break on this candle, in the bias direction.
     const shift = breaks.find((b) => b.type === direction);
     if (!shift) return this.reject("noShift");
+
+    // RuleHtfZone: price must have tapped an unbroken 1H FVG/OB in bias direction
+    if (this.options.ruleHtfZone) {
+      const tapped = this.checkHtfZoneTap(candle);
+      if (!tapped) return this.reject("noHtfZone");
+    }
 
     const zone = this.pickZone(direction, i);
     if (!zone || this.usedZones.has(`${zone.candleIndex}:${zone.type}`)) {
@@ -199,6 +240,114 @@ export class StrategyEngine {
       // liquidity.ts: "sell-side" = wick below a low, "buy-side" = above a high.
       if (sweep.side === "sell-side") this.sweptLows = i;
       else this.sweptHighs = i;
+    }
+  }
+
+  /** Build 1H candles from 5M candles. */
+  private add1h(c: Candle): void {
+    const time = Math.floor(c.time / ONE_HOUR) * ONE_HOUR;
+    const bar = this.formingH1;
+    if (bar && bar.time === time) {
+      bar.high = Math.max(bar.high, c.high);
+      bar.low = Math.min(bar.low, c.low);
+      bar.close = c.close;
+      return;
+    }
+    if (bar) this.close1h(bar);
+    this.formingH1 = { time, open: c.open, high: c.high, low: c.low, close: c.close };
+  }
+
+  /** Finalize a 1H bar: detect structure, FVGs, OBs, and create HTF zones. */
+  private close1h(bar: Candle): void {
+    const i = this.bars1h.push(bar) - 1;
+    const m5Index = this.candles.length - 1; // approximate 5M index when this 1H bar closed
+
+    // Update 1H structure tracker
+    for (const b of this.h1.update(this.bars1h, i)) {
+      // Create HTF zone from the break candle's opposite-colour candle
+      this.addH1Block(b.type, i, m5Index);
+    }
+
+    // Detect 1H FVG at this bar (candle i is the 3rd candle)
+    const fvg = detectFvgAt(this.bars1h, i);
+    if (fvg) {
+      this.h1Fvg.push(fvg);
+      // Create HTF zone from 1H FVG
+      this.addH1FvgZone(fvg, i, m5Index);
+    }
+  }
+
+  /** Create HTF zone from 1H order block. */
+  private addH1Block(type: StrategyV1Direction, breakIndex: number, m5Index: number): void {
+    const obIndex = lastOppositeColour(this.bars1h, breakIndex, type);
+    if (obIndex === null || this.seenH1Blocks.has(`${obIndex}:${type}`)) return;
+    this.seenH1Blocks.add(`${obIndex}:${type}`);
+
+    const ob = buildOrderBlock(this.bars1h, obIndex, breakIndex, this.bars1h[breakIndex], type, this.h1Fvg);
+    if (ob.invalid) return;
+
+    const zone: HtfZone = {
+      low: ob.zoneLow,
+      high: ob.zoneHigh,
+      type: "orderblock",
+      h1Index: obIndex,
+      m5Index,
+      direction: type,
+      tapped: false,
+      broken: false,
+    };
+    this.htfZones.push(zone);
+  }
+
+  /** Create HTF zone from 1H FVG. */
+  private addH1FvgZone(fvg: FairValueGap, h1Index: number, m5Index: number): void {
+    if (fvg.breakAway) return; // Only valid FVGs (not break-away)
+
+    const direction: StrategyV1Direction = fvg.type === "bullish" ? "bullish" : "bearish";
+    const zone: HtfZone = {
+      low: fvg.gapLow,
+      high: fvg.gapHigh,
+      type: "fvg",
+      h1Index: fvg.candleIndex,
+      m5Index,
+      direction,
+      tapped: false,
+      broken: false,
+    };
+    this.htfZones.push(zone);
+  }
+
+  /** Check if current 5M candle taps any unbroken HTF zone in bias direction. */
+  private checkHtfZoneTap(candle: Candle): boolean {
+    if (!this.bias) return false;
+    const direction = this.bias.type;
+
+    for (const zone of this.htfZones) {
+      if (zone.direction !== direction) continue;
+      if (zone.broken) continue;
+      if (zone.tapped) continue;
+
+      // Check if price tapped this zone (wick or close inside)
+      const tapped = direction === "bullish"
+        ? candle.low <= zone.high && candle.high >= zone.low
+        : candle.high >= zone.low && candle.low <= zone.high;
+
+      if (tapped) {
+        zone.tapped = true;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Update HTF zones: mark as broken if price closes beyond them. */
+  private updateHtfZones(candle: Candle): void {
+    for (const zone of this.htfZones) {
+      if (zone.broken) continue;
+      const broken = zone.direction === "bullish"
+        ? candle.close < zone.low
+        : candle.close > zone.high;
+      if (broken) zone.broken = true;
     }
   }
 

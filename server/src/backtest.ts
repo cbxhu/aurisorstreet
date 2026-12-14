@@ -6,6 +6,7 @@ import {
   type FilterStats,
   type StrategyV1Signal,
   type StrategyV1Direction,
+  type StrategyV1Options,
 } from "./strategy";
 
 const FOUR_HOUR_MS = 4 * 60 * 60 * 1000;
@@ -25,6 +26,8 @@ export interface BacktestOptions {
   orderExpiryCandles?: number;
   /** Minimum reward-to-risk ratio for the target (default 1.5). */
   minRR?: number;
+  /** Require price to tap an unbroken 1H FVG or OB in bias direction before entry. */
+  ruleHtfZone?: boolean;
 }
 
 export interface Trade {
@@ -230,13 +233,15 @@ export function runBacktest(
   const atrLookback = options.atrLookback ?? 14;
   const orderExpiryCandles = options.orderExpiryCandles ?? 24;
   const minRR = options.minRR ?? 1.5;
+  const ruleHtfZone = options.ruleHtfZone ?? false;
 
   const sourceRows = candles.length;
   const split = splitIndex(sourceRows);
   const train = candles.slice(0, split);
   const test = candles.slice(split);
 
-  const engine = new StrategyEngine({ atrBuffer, atrLookback, minRR });
+  const engineOptions: StrategyV1Options = { atrBuffer, atrLookback, minRR, ruleHtfZone };
+  const engine = new StrategyEngine(engineOptions);
   const trades: Trade[] = [];
   const signals: StrategyV1Signal[] = [];
   let active: Active | null = null;
@@ -386,7 +391,7 @@ export function runBacktest(
     testFrom: test.length > 0 ? utcString(test[0].time) : "",
     testTo: test.length > 0 ? utcString(test[test.length - 1].time) : "",
     fourHrBars: engine.bars4h.length,
-    options: { spread, slippage, atrBuffer, atrLookback, orderExpiryCandles, minRR },
+    options: { spread, slippage, atrBuffer, atrLookback, orderExpiryCandles, minRR, ruleHtfZone },
     signals,
     trades,
     wins,
@@ -428,7 +433,8 @@ if (requireMain && requireMain.main === module) {
   console.log(
     `options: spread=${result.options.spread} slippage=${result.options.slippage} ` +
       `atrBuffer=${result.options.atrBuffer} atrLookback=${result.options.atrLookback} ` +
-      `orderExpiryCandles=${result.options.orderExpiryCandles} minRR=${result.options.minRR}`
+      `orderExpiryCandles=${result.options.orderExpiryCandles} minRR=${result.options.minRR} ` +
+      `ruleHtfZone=${result.options.ruleHtfZone}`
   );
 
   console.log(`\n--- Signal Details ---`);
