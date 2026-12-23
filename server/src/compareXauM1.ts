@@ -35,9 +35,16 @@ async function loadM1AsM5(filePath: string): Promise<Candle[]> {
 
 function printResult(label: string, result: ReturnType<typeof runBacktest>): void {
   for (const [name, metrics] of [["TRAIN", result.train], ["HOLDOUT", result.test]] as const) {
+    const grossProfit = metrics.trades
+      .filter((trade) => trade.pnlPoints > 0)
+      .reduce((sum, trade) => sum + trade.pnlPoints, 0);
+    const grossLoss = Math.abs(metrics.trades
+      .filter((trade) => trade.pnlPoints < 0)
+      .reduce((sum, trade) => sum + trade.pnlPoints, 0));
+    const profitFactor = grossLoss > 0 ? (grossProfit / grossLoss).toFixed(3) : "n/a";
     console.log(
       `${label} ${name}: trades=${metrics.trades.length}, winRate=${metrics.winRate.toFixed(2)}%, ` +
-      `netPoints=${metrics.grossPoints.toFixed(2)}, PF=${metrics.grossPoints === 0 ? "n/a" : `${metrics.grossPoints > 0 ? (metrics.trades.filter(t => t.pnlPoints > 0).reduce((s,t)=>s+t.pnlPoints,0) / Math.abs(metrics.trades.filter(t => t.pnlPoints < 0).reduce((s,t)=>s+t.pnlPoints,0))).toFixed(3) : "below 1"}`}, ` +
+      `netPoints=${metrics.grossPoints.toFixed(2)}, PF=${profitFactor}, ` +
       `maxDD=${metrics.maxDrawdown.toFixed(2)}`
     );
   }
