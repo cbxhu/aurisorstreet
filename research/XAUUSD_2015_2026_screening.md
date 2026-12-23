@@ -63,3 +63,20 @@ All figures below are the combined candidate selector (momentum, volatility brea
 ## Reproducibility note
 
 The candidate rules are the defaults in `server/src/researchStrategies.ts`. The fill-time reward/risk guard is implemented in `server/src/researchBacktest.ts`. The uploaded CSVs are not committed to this repository; this report records the dataset audit and the screening assumptions/results.
+
+
+## Existing V1 benchmark — preliminary independent replay
+
+The existing V1 strategy rules were independently replayed from the current repository source against the same M1 dataset aggregated into 5M candles. Costs were set to 0.20 price units round-trip spread and 0.10 adverse slippage on entry and exit. The 70/30 chronological split was applied to the aggregated 5M series, with causal engine state carried across the boundary and pending orders/positions reset at the boundary.
+
+| Metric | V1 train | V1 holdout |
+|---|---:|---:|
+| Closed/marked trades | 10,533 | 4,315 |
+| Net points | -3,059.44 | -1,609.69 |
+| Profit factor | 0.77 | 0.89 |
+| Win rate | 42.04% | 40.81% |
+| Max drawdown | 3,082.78 | 1,851.00 |
+
+**Verification caveat:** this is an independent Python replay of the repository's TypeScript V1 rules, not yet a run of the official TypeScript backtest runner. It should be treated as a preliminary baseline until the figures are cross-checked with the repository runner on the same source data.
+
+The M5 research candidate screen above reported -612.83 holdout points and PF 0.92, versus V1's preliminary -1,609.69 and PF 0.89. This is an encouraging relative result, but not a validated improvement: the candidate uses next-bar market entries while V1 uses resting limit orders, so the entry models are not yet execution-equivalent. Both are net-negative and neither is approved for live trading.
