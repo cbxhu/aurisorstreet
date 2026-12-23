@@ -80,3 +80,17 @@ The existing V1 strategy rules were independently replayed from the current repo
 **Verification caveat:** this is an independent Python replay of the repository's TypeScript V1 rules, not yet a run of the official TypeScript backtest runner. It should be treated as a preliminary baseline until the figures are cross-checked with the repository runner on the same source data.
 
 The M5 research candidate screen above reported -612.83 holdout points and PF 0.92, versus V1's preliminary -1,609.69 and PF 0.89. This is an encouraging relative result, but not a validated improvement: the candidate uses next-bar market entries while V1 uses resting limit orders, so the entry models are not yet execution-equivalent. Both are net-negative and neither is approved for live trading.
+
+
+## Execution-normalized comparison tooling
+
+The V1 backtester now supports an optional `market_next_open` execution mode in addition to its native resting-limit mode. This lets the V1 signal logic and research candidates be evaluated with a shared next-bar-open entry convention, including adverse slippage, bracket-gap rejection and a minimum net reward/risk check at the actual fill.
+
+A streaming CSV runner was added:
+
+```bash
+cd server
+npm run backtest:xau -- /path/to/XAUUSD_M1_2015_2026.csv
+```
+
+It aggregates observed M1 rows into UTC-aligned M5 bars without synthesizing missing candles, then reports V1 native-limit and next-open train/holdout metrics. The new next-open mode and runner have been added to the branch but have **not yet been executed against the uploaded file using the official TypeScript runtime**. That is the next cross-check needed to replace the preliminary Python replay above.
