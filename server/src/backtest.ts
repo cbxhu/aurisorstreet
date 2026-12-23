@@ -70,6 +70,8 @@ export interface BacktestResult {
   testTo: string;
   fourHrBars: number;
   options: Required<BacktestOptions>;
+  train: BacktestMetrics;
+  test: BacktestMetrics;
   signals: StrategyV1Signal[];
   trades: Trade[];
   wins: number;
@@ -223,189 +225,247 @@ export function tryExit(
   return null;
 }
 
-export function runBacktest(
+export interface BacktestMetrics {
+  signals: StrategyV1Signal[];
+  trades: Trade[];
+  wins: number;
+  losses: number;
+  open: number;
+  unfilled: number;
+  winRate: number;
+  grossPoints: number;
+  grossUsdPerLot: number;
+  avgWinPoints: number | null;
+  avgLossPoints: number | null;
+  avgR: number | null;
+  maxDrawdown: number;
+  maxDrawdownUsd: number;
+}
+
+interface SegmentSimulation {
+  signals: StrategyV1Signal[];
+  trades: Trade[];
+  unfilled: number;
+}
+
+function simulateSegment(
   candles: Candle[],
-  options: BacktestOptions = {}
-): BacktestResult {
-  const spread = options.spread ?? 0;
-  const slippage = options.slippage ?? 0;
-  const atrBuffer = options.atrBuffer ?? 1;
-  const atrLookback = options.atrLookback ?? 14;
-  const orderExpiryCandles = options.orderExpiryCandles ?? 24;
-  const minRR = options.minRR ?? 1.5;
-  const ruleHtfZone = options.ruleHtfZone ?? false;
-
-  const sourceRows = candles.length;
-  const split = splitIndex(sourceRows);
-  const train = candles.slice(0, split);
-  const test = candles.slice(split);
-
-  const engineOptions: StrategyV1Options = { atrBuffer, atrLookback, minRR, ruleHtfZone };
-  const engine = new StrategyEngine(engineOptions);
-  const trades: Trade[] = [];
+  start: number,
+  end: number,
+  engine: StrategyEngine,
+  options: Required<BacktestOptions>
+): SegmentSimulation {
+  const { spread, slippage, orderExpiryCandles } = options;
   const signals: StrategyV1Signal[] = [];
+  const trades: Trade[] = [];
   let active: Active | null = null;
   let unfilled = 0;
 
-  for (let i = 0; i < train.length; i++) {
-    const sig = engine.push(train[i], !active);
+  for (let i = start; i < end; i++) {
+    const sig = engine.push(candles[i], !active);
     if (sig !== null) {
       signals.push(sig);
       active = { sig, placedAt: i + 1, filled: false, fillIndex: null, entryEff: null };
     }
 
-    if (active) {
-      // Pending order expiry: cancel if not filled within orderExpiryCandles candles.
-      if (!active.filled && i - active.placedAt >= orderExpiryCandles) {
-        unfilled++;
-        active = null;
-      }
-      if (active && !active.filled && active.placedAt <= i) {
-        const fill = tryFill(active.sig, train[i], slippage);
-        if (fill !== null) {
-          active.filled = true;
-          active.fillIndex = i;
-          active.entryEff = fill;
-        }
-      }
-      // Check stop/target starting on the fill candle itself (not only after it).
-      if (active && active.filled && active.fillIndex !== null && i >= active.fillIndex) {
-        const entryEff = active.entryEff as number;
-        const stopEff =
-          active.sig.direction === "bullish"
-            ? active.sig.stop - slippage
-            : active.sig.stop + slippage;
-        const targetEff =
-          active.sig.direction === "bullish"
-            ? active.sig.target - slippage
-            : active.sig.target + slippage;
-        const res = tryExit(active.sig, entryEff, stopEff, targetEff, train[i], i > active.fillIndex);
-        if (res) {
-          const pnlPoints =
-            active.sig.direction === "bullish"
-              ? res.exitPrice - entryEff
-              : entryEff - res.exitPrice;
-          const risk = Math.abs(entryEff - stopEff);
-          const rMultiple = risk > 0 ? (pnlPoints - spread) / risk : null;
-          trades.push({
-            direction: active.sig.direction,
-            entry: active.sig.entry,
-            entryEff,
-            stop: active.sig.stop,
-            stopEff,
-            target: active.sig.target,
-            targetEff,
-            shiftIndex: active.sig.shift.candleIndex,
-            fillIndex: active.fillIndex,
-            exitIndex: i,
-            exitPrice: res.exitPrice,
-            result: res.result,
-            pnlPoints: pnlPoints - spread,
-            pnlUsdPerLot: (pnlPoints - spread) * 100,
-            signal: active.sig,
-            rMultiple,
-          });
-          active = null;
-        }
-      }
-    }
-
-  }
-
-  if (active) {
-    if (active.filled) {
-      const last = train[train.length - 1];
-      const entryEff = active.entryEff as number;
-      const pnlPoints =
-        active.sig.direction === "bullish"
-          ? last.close - entryEff
-          : entryEff - last.close;
-      const risk = Math.abs(entryEff - (active.sig.direction === "bullish" ? active.sig.stop - slippage : active.sig.stop + slippage));
-      const rMultiple = risk > 0 ? pnlPoints / risk : null;
-      trades.push({
-        direction: active.sig.direction,
-        entry: active.sig.entry,
-        entryEff,
-        stop: active.sig.stop,
-        stopEff:
-          active.sig.direction === "bullish"
-            ? active.sig.stop - slippage
-            : active.sig.stop + slippage,
-        target: active.sig.target,
-        targetEff:
-          active.sig.direction === "bullish"
-            ? active.sig.target - slippage
-            : active.sig.target + slippage,
-        shiftIndex: active.sig.shift.candleIndex,
-        fillIndex: active.fillIndex,
-        exitIndex: null,
-        exitPrice: last.close,
-        result: "open",
-        pnlPoints,
-        pnlUsdPerLot: pnlPoints * 100,
-        signal: active.sig,
-        rMultiple,
-      });
-    } else {
+    if (!active) continue;
+    if (!active.filled && i - active.placedAt >= orderExpiryCandles) {
       unfilled++;
+      active = null;
+      continue;
     }
+    if (!active.filled && active.placedAt <= i) {
+      const fill = tryFill(active.sig, candles[i], slippage);
+      if (fill !== null) {
+        active.filled = true;
+        active.fillIndex = i;
+        active.entryEff = fill;
+      }
+    }
+    if (!active?.filled || active.fillIndex === null) continue;
+
+    const entryEff = active.entryEff as number;
+    const stopEff = active.sig.direction === "bullish"
+      ? active.sig.stop - slippage
+      : active.sig.stop + slippage;
+    const targetEff = active.sig.direction === "bullish"
+      ? active.sig.target - slippage
+      : active.sig.target + slippage;
+    const exit = tryExit(active.sig, entryEff, stopEff, targetEff, candles[i], i > active.fillIndex);
+    if (!exit) continue;
+
+    const rawPnl = active.sig.direction === "bullish"
+      ? exit.exitPrice - entryEff
+      : entryEff - exit.exitPrice;
+    const pnlPoints = rawPnl - spread;
+    const risk = Math.abs(entryEff - stopEff);
+    trades.push({
+      direction: active.sig.direction,
+      entry: active.sig.entry,
+      entryEff,
+      stop: active.sig.stop,
+      stopEff,
+      target: active.sig.target,
+      targetEff,
+      shiftIndex: active.sig.shift.candleIndex,
+      fillIndex: active.fillIndex,
+      exitIndex: i,
+      exitPrice: exit.exitPrice,
+      result: exit.result,
+      pnlPoints,
+      pnlUsdPerLot: pnlPoints * 100,
+      signal: active.sig,
+      rMultiple: risk > 0 ? pnlPoints / risk : null,
+    });
+    active = null;
   }
 
+  // Segment boundaries are hard boundaries: no training trade or pending order
+  // is allowed to leak into the holdout period, and vice versa.
+  if (active?.filled && active.fillIndex !== null) {
+    const last = candles[end - 1];
+    const entryEff = active.entryEff as number;
+    const stopEff = active.sig.direction === "bullish"
+      ? active.sig.stop - slippage
+      : active.sig.stop + slippage;
+    const targetEff = active.sig.direction === "bullish"
+      ? active.sig.target - slippage
+      : active.sig.target + slippage;
+    const rawPnl = active.sig.direction === "bullish"
+      ? last.close - entryEff
+      : entryEff - last.close;
+    const pnlPoints = rawPnl - spread;
+    const risk = Math.abs(entryEff - stopEff);
+    trades.push({
+      direction: active.sig.direction,
+      entry: active.sig.entry,
+      entryEff,
+      stop: active.sig.stop,
+      stopEff,
+      target: active.sig.target,
+      targetEff,
+      shiftIndex: active.sig.shift.candleIndex,
+      fillIndex: active.fillIndex,
+      exitIndex: null,
+      exitPrice: last.close,
+      result: "open",
+      pnlPoints,
+      pnlUsdPerLot: pnlPoints * 100,
+      signal: active.sig,
+      rMultiple: risk > 0 ? pnlPoints / risk : null,
+    });
+  } else if (active) {
+    unfilled++;
+  }
+
+  return { signals, trades, unfilled };
+}
+
+function summarizeSegment(segment: SegmentSimulation): BacktestMetrics {
+  const { signals, trades, unfilled } = segment;
   const wins = trades.filter((t) => t.result === "win").length;
   const losses = trades.filter((t) => t.result === "loss").length;
   const open = trades.filter((t) => t.result === "open").length;
   const grossPoints = trades.reduce((sum, t) => sum + t.pnlPoints, 0);
-  const grossUsdPerLot = trades.reduce((sum, t) => sum + t.pnlUsdPerLot, 0);
   const winsList = trades.filter((t) => t.result === "win").map((t) => t.pnlPoints);
   const lossesList = trades.filter((t) => t.result === "loss").map((t) => t.pnlPoints);
-  const avgWinPoints =
-    winsList.length > 0 ? winsList.reduce((sum, p) => sum + p, 0) / winsList.length : null;
-  const avgLossPoints =
-    lossesList.length > 0 ? lossesList.reduce((sum, p) => sum + p, 0) / lossesList.length : null;
-
-  // Average R
-  const rMultiples = trades.filter((t) => t.rMultiple !== null).map((t) => t.rMultiple!);
-  const avgR = rMultiples.length > 0 ? rMultiples.reduce((sum, r) => sum + r, 0) / rMultiples.length : null;
-
-  // Max drawdown
+  const rMultiples = trades.flatMap((t) => t.rMultiple === null ? [] : [t.rMultiple]);
   let peak = 0;
-  let maxDD = 0;
   let running = 0;
-  for (const t of trades) {
-    running += t.pnlPoints;
-    if (running > peak) peak = running;
-    const dd = peak - running;
-    if (dd > maxDD) maxDD = dd;
+  let maxDrawdown = 0;
+  for (const trade of trades) {
+    running += trade.pnlPoints;
+    peak = Math.max(peak, running);
+    maxDrawdown = Math.max(maxDrawdown, peak - running);
   }
-  const maxDrawdown = maxDD;
-  const maxDrawdownUsd = maxDD * 100;
-
   return {
-    symbol: "XAUUSD",
-    sourceRows,
-    trainRows: train.length,
-    testRows: test.length,
-    splitIndex: split,
-    trainFrom: utcString(train[0].time),
-    trainTo: utcString(train[train.length - 1].time),
-    testFrom: test.length > 0 ? utcString(test[0].time) : "",
-    testTo: test.length > 0 ? utcString(test[test.length - 1].time) : "",
-    fourHrBars: engine.bars4h.length,
-    options: { spread, slippage, atrBuffer, atrLookback, orderExpiryCandles, minRR, ruleHtfZone },
     signals,
     trades,
     wins,
     losses,
     open,
     unfilled,
-    winRate: trades.length > 0 ? (wins / trades.length) * 100 : 0,
+    winRate: trades.length ? (wins / trades.length) * 100 : 0,
     grossPoints,
-    grossUsdPerLot,
-    avgWinPoints,
-    avgLossPoints,
-    avgR,
+    grossUsdPerLot: grossPoints * 100,
+    avgWinPoints: winsList.length ? winsList.reduce((a, b) => a + b, 0) / winsList.length : null,
+    avgLossPoints: lossesList.length ? lossesList.reduce((a, b) => a + b, 0) / lossesList.length : null,
+    avgR: rMultiples.length ? rMultiples.reduce((a, b) => a + b, 0) / rMultiples.length : null,
     maxDrawdown,
-    maxDrawdownUsd,
+    maxDrawdownUsd: maxDrawdown * 100,
+  };
+}
+
+export function runBacktest(
+  candles: Candle[],
+  options: BacktestOptions = {}
+): BacktestResult {
+  if (candles.length < 2) {
+    throw new Error("Backtest requires at least two candles.");
+  }
+  for (let i = 1; i < candles.length; i++) {
+    if (candles[i].time <= candles[i - 1].time) {
+      throw new Error("Backtest candles must be strictly chronological with no duplicate timestamps.");
+    }
+  }
+
+  const resolved: Required<BacktestOptions> = {
+    spread: options.spread ?? 0,
+    slippage: options.slippage ?? 0,
+    atrBuffer: options.atrBuffer ?? 1,
+    atrLookback: options.atrLookback ?? 14,
+    orderExpiryCandles: options.orderExpiryCandles ?? 24,
+    minRR: options.minRR ?? 1.5,
+    ruleHtfZone: options.ruleHtfZone ?? false,
+  };
+  const split = splitIndex(candles.length);
+  if (split < 1 || split >= candles.length) {
+    throw new Error("Backtest requires at least one candle in both train and test partitions.");
+  }
+
+  const engine = new StrategyEngine({
+    atrBuffer: resolved.atrBuffer,
+    atrLookback: resolved.atrLookback,
+    minRR: resolved.minRR,
+    ruleHtfZone: resolved.ruleHtfZone,
+  });
+
+  // One continuous engine preserves causal indicator/structure warm-up. The
+  // simulator resets open orders at the split so no position crosses partitions.
+  const trainSegment = simulateSegment(candles, 0, split, engine, resolved);
+  const testSegment = simulateSegment(candles, split, candles.length, engine, resolved);
+  const train = summarizeSegment(trainSegment);
+  const test = summarizeSegment(testSegment);
+
+  return {
+    symbol: "XAUUSD",
+    sourceRows: candles.length,
+    trainRows: split,
+    testRows: candles.length - split,
+    splitIndex: split,
+    trainFrom: utcString(candles[0].time),
+    trainTo: utcString(candles[split - 1].time),
+    testFrom: utcString(candles[split].time),
+    testTo: utcString(candles[candles.length - 1].time),
+    fourHrBars: engine.bars4h.length,
+    options: resolved,
+    train,
+    test,
+    // Backward-compatible top-level metrics continue to represent training only.
+    signals: train.signals,
+    trades: train.trades,
+    wins: train.wins,
+    losses: train.losses,
+    open: train.open,
+    unfilled: train.unfilled,
+    winRate: train.winRate,
+    grossPoints: train.grossPoints,
+    grossUsdPerLot: train.grossUsdPerLot,
+    avgWinPoints: train.avgWinPoints,
+    avgLossPoints: train.avgLossPoints,
+    avgR: train.avgR,
+    maxDrawdown: train.maxDrawdown,
+    maxDrawdownUsd: train.maxDrawdownUsd,
     filterStats: engine.filterStats,
     breaks5m: engine.breaks5m,
     breaks4h: engine.breaks4h,
