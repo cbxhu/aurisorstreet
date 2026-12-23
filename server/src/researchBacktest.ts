@@ -92,9 +92,21 @@ export function runResearchBacktest(
     const entryWithinBracket = signal.direction === "bullish"
       ? entryPrice > stopPrice && entryPrice < targetPrice
       : entryPrice < stopPrice && entryPrice > targetPrice;
+    const rewardAtFill = signal.direction === "bullish"
+      ? targetPrice - entryPrice
+      : entryPrice - targetPrice;
+    const rewardRiskAtFill = risk > 0
+      ? (rewardAtFill - spread) / risk
+      : 0;
+    const minimumRewardRisk = options.minimumRewardRisk ?? 1.25;
 
-    // A gap that opens beyond either protective level is not a valid entry.
-    if (risk <= 0 || !entryWithinBracket) {
+    // A gap can leave the entry inside the bracket but too close to the target.
+    // Reject it unless the actual fill still meets the configured net R:R floor.
+    if (
+      risk <= 0 ||
+      !entryWithinBracket ||
+      rewardRiskAtFill < minimumRewardRisk
+    ) {
       i = entryIndex;
       continue;
     }
