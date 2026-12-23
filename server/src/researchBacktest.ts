@@ -161,7 +161,9 @@ export function runResearchBacktest(
     .reduce((sum, trade) => sum + trade.pnlPoints, 0);
   const grossLosses = Math.abs(trades.filter((trade) => trade.pnlPoints < 0)
     .reduce((sum, trade) => sum + trade.pnlPoints, 0));
-  const rValues = trades.map((trade) => trade.rMultiple);
+  const rValues = trades
+    .map((trade) => trade.rMultiple)
+    .filter((value): value is number => value !== null);
   let equity = 0;
   let peak = 0;
   let maxDrawdown = 0;
