@@ -113,3 +113,18 @@ Rules (SPEC.md section 10):
 - Show real build output (and EA compile output) before claiming something works.
 - Do not invent prices, legal text or performance numbers. Leave placeholders and flag them.
 - Free tiers only. Ask before anything that costs money.
+
+
+## 2026-12-23 — Research engine implementation started
+
+- Fixed the misleading 70/30 backtest split: the strategy engine now processes the training period and then independently simulates the final holdout period, with causal state carried forward for warm-up.
+- Added explicit `train` and `test` metric summaries. Existing top-level metrics remain training-only for compatibility.
+- Training orders/positions are closed or marked at the training boundary; no pending order or open trade is carried into the holdout.
+- Added strict chronological timestamp validation to the V1 backtester.
+- Updated the standalone report to print holdout results separately.
+- Added `server/src/researchStrategies.ts`: causal regime classification (trending, ranging, high-volatility, neutral) and candidate generators for momentum continuation, volatility breakout and range-gated mean reversion.
+- Added `server/src/researchBacktest.ts`: conservative next-bar-open candidate simulation, adverse slippage, round-trip spread, stop-first handling when both stop and target occur in one OHLC bar, and single-position-at-a-time behavior. This remains a screening simulator, not tick-accurate execution.
+- Added tests for the regime classifier, candidate signals, chronology, spread accounting and holdout summaries.
+- Added GitHub Actions workflow `.github/workflows/verify.yml` to run the server TypeScript build and Vitest suite.
+- Validation status: source changes and tests are committed to the implementation branch. GitHub Actions has not returned a workflow run for the branch yet, and this environment cannot clone the repository to run npm locally. Therefore, no passing build/test claim is made yet.
+- No strategy performance is claimed. No real dataset result has been produced for the new candidates. No live-trading integration, merge to main or deployment has been performed.
