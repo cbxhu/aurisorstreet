@@ -89,8 +89,12 @@ export function runResearchBacktest(
     const risk = signal.direction === "bullish"
       ? entryPrice - stopPrice
       : stopPrice - entryPrice;
+    const entryWithinBracket = signal.direction === "bullish"
+      ? entryPrice > stopPrice && entryPrice < targetPrice
+      : entryPrice < stopPrice && entryPrice > targetPrice;
 
-    if (risk <= 0) {
+    // A gap that opens beyond either protective level is not a valid entry.
+    if (risk <= 0 || !entryWithinBracket) {
       i = entryIndex;
       continue;
     }
