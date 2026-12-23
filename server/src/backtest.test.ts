@@ -127,7 +127,7 @@ describe("runBacktest — Fix 1: swing confirmation runs on every candle", () =>
 
 describe("market-next-open execution", () => {
   const bullish = { direction: "bullish", stop: 95, target: 115 } as never;
-  const bearish = { direction: "bearish", stop: 115, target: 95 } as never;
+  const bearish = { direction: "bearish", stop: 115, target: 70 } as never;
 
   it("fills at the next open with adverse slippage", () => {
     expect(tryMarketFill(
