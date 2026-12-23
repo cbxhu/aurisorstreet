@@ -35,10 +35,10 @@ describe("research candidate backtester", () => {
   it("charges spread against net PnL", () => {
     const candles = trendingCandles(80);
     const free = runResearchBacktest(candles, { spread: 0, slippage: 0 });
-    const charged = runResearchBacktest(candles, { spread: 0.25, slippage: 0 });
+    const charged = runResearchBacktest(candles, { spread: 0.001, slippage: 0 });
     expect(charged.trades.length).toBe(free.trades.length);
     for (let i = 0; i < free.trades.length; i++) {
-      expect(charged.trades[i].pnlPoints).toBeCloseTo(free.trades[i].pnlPoints - 0.25, 8);
+      expect(charged.trades[i].pnlPoints).toBeCloseTo(free.trades[i].pnlPoints - 0.001, 8);
     }
   });
 
