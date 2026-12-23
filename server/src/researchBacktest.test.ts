@@ -42,6 +42,24 @@ describe("research candidate backtester", () => {
     }
   });
 
+  it("rejects a next-bar gap that leaves insufficient net reward-to-risk", () => {
+    const candles = trendingCandles(80);
+    const initial = runResearchBacktest(candles);
+    expect(initial.signals.length).toBeGreaterThan(0);
+    const signal = initial.signals[0];
+    const signalIndex = candles.findIndex((bar) => bar.time === signal.decisionTime);
+    const entryBar = candles[signalIndex + 1];
+    const nearTargetOpen = signal.direction === "bullish"
+      ? signal.target - 0.01
+      : signal.target + 0.01;
+    entryBar.open = nearTargetOpen;
+    entryBar.high = Math.max(entryBar.high, nearTargetOpen);
+    entryBar.low = Math.min(entryBar.low, nearTargetOpen);
+
+    const result = runResearchBacktest(candles, { spread: 0.05, slippage: 0.01 });
+    expect(result.trades.some((trade) => trade.entryIndex === signalIndex + 1)).toBe(false);
+  });
+
   it("rejects non-chronological candles", () => {
     const candles = trendingCandles(5);
     candles[4].time = candles[3].time;
