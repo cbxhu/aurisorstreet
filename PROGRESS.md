@@ -128,3 +128,5 @@ Rules (SPEC.md section 10):
 - Added GitHub Actions workflow `.github/workflows/verify.yml` to run the server TypeScript build and Vitest suite.
 - Validation status: source changes and tests are committed to the implementation branch. GitHub Actions has not returned a workflow run for the branch yet, and this environment cannot clone the repository to run npm locally. Therefore, no passing build/test claim is made yet.
 - No strategy performance is claimed. No real dataset result has been produced for the new candidates. No live-trading integration, merge to main or deployment has been performed.
+
+- First CI run caught a malformed escaped template literal in the holdout console report. Corrected the template literals in the next commit; the first failed run refers to the earlier commit, and a fresh verification run is pending.
