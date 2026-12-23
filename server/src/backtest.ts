@@ -28,6 +28,8 @@ export interface BacktestOptions {
   minRR?: number;
   /** Require price to tap an unbroken 1H FVG or OB in bias direction before entry. */
   ruleHtfZone?: boolean;
+  /** Execution model used to compare strategies on the same entry mechanics. */
+  entryMode?: "limit" | "market_next_open";
 }
 
 export interface Trade {
@@ -182,6 +184,28 @@ interface Active {
   entryEff: number | null;
 }
 
+/** Market entry at the next candle open, rejected if the fill gaps outside
+ * the protective bracket or no longer satisfies the configured net reward/risk. */
+export function tryMarketFill(
+  sig: StrategyV1Signal,
+  c: Candle,
+  slippage: number,
+  spread: number,
+  minRR: number
+): number | null {
+  const bullish = sig.direction === "bullish";
+  const entry = bullish ? c.open + slippage : c.open - slippage;
+  const stop = bullish ? sig.stop - slippage : sig.stop + slippage;
+  const target = bullish ? sig.target - slippage : sig.target + slippage;
+  const inside = bullish
+    ? entry > stop && entry < target
+    : entry < stop && entry > target;
+  const risk = Math.abs(entry - stop);
+  const netReward = Math.abs(target - entry) - spread;
+  if (!inside || risk <= 0 || netReward / risk < minRR) return null;
+  return entry;
+}
+
 /** Try to fill the resting limit order on candle `c`. */
 function tryFill(sig: StrategyV1Signal, c: Candle, slippage: number): number | null {
   const entry = sig.entry;
@@ -277,11 +301,29 @@ function simulateSegment(
       continue;
     }
     if (!active.filled && active.placedAt <= i) {
-      const fill = tryFill(active.sig, candles[i], slippage);
-      if (fill !== null) {
+      if (options.entryMode === "market_next_open") {
+        const fill = tryMarketFill(
+          active.sig,
+          candles[i],
+          slippage,
+          spread,
+          options.minRR ?? 1.5
+        );
+        if (fill === null) {
+          unfilled++;
+          active = null;
+          continue;
+        }
         active.filled = true;
         active.fillIndex = i;
         active.entryEff = fill;
+      } else {
+        const fill = tryFill(active.sig, candles[i], slippage);
+        if (fill !== null) {
+          active.filled = true;
+          active.fillIndex = i;
+          active.entryEff = fill;
+        }
       }
     }
     if (!active?.filled || active.fillIndex === null) continue;
@@ -419,6 +461,7 @@ export function runBacktest(
     orderExpiryCandles: options.orderExpiryCandles ?? 24,
     minRR: options.minRR ?? 1.5,
     ruleHtfZone: options.ruleHtfZone ?? false,
+    entryMode: options.entryMode ?? "limit",
   };
   const split = splitIndex(candles.length);
   if (split < 1 || split >= candles.length) {
