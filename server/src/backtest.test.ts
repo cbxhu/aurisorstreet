@@ -135,3 +135,42 @@ describe("tryExit on the fill candle", () => {
     expect(tryExit(sig, 106, 100, 110, c)!.result).toBe("win");
   });
 });
+
+
+describe("runBacktest — chronological holdout execution", () => {
+  it("returns independently simulated train and test summaries", () => {
+    const base = Date.UTC(2026, 1, 1, 0, 0, 0) / 1000;
+    const candles = Array.from({ length: 160 }, (_, i) => ({
+      time: base + i * 300,
+      open: 100 + Math.sin(i / 5),
+      high: 101 + Math.sin(i / 5),
+      low: 99 + Math.sin(i / 5),
+      close: 100 + Math.sin(i / 5),
+    }));
+    const result = runBacktest(candles as never[], { spread: 0.2, slippage: 0.1 });
+    expect(result.trainRows).toBe(112);
+    expect(result.testRows).toBe(48);
+    expect(result.train.signals).toBe(result.signals);
+    expect(result.test).toBeDefined();
+    expect(result.test.trades).toBeDefined();
+    expect(result.test.unfilled).toBeGreaterThanOrEqual(0);
+    expect(result.testFrom).toBe(new Date(candles[112].time * 1000).toISOString().replace("T", " ").slice(0, 19));
+    expect(result.testTo).toBe(new Date(candles[159].time * 1000).toISOString().replace("T", " ").slice(0, 19));
+  });
+
+  it("rejects duplicate or out-of-order timestamps instead of silently backtesting them", () => {
+    const candles = [
+      { time: 600, open: 1, high: 2, low: 0, close: 1 },
+      { time: 600, open: 1, high: 2, low: 0, close: 1 },
+      { time: 900, open: 1, high: 2, low: 0, close: 1 },
+    ];
+    expect(() => runBacktest(candles as never[])).toThrow(/strictly chronological/);
+  });
+
+  it("requires enough rows for both chronological partitions", () => {
+    const candles = [
+      { time: 0, open: 1, high: 2, low: 0, close: 1 },
+    ];
+    expect(() => runBacktest(candles as never[])).toThrow(/at least two candles/);
+  });
+});
