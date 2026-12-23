@@ -1,0 +1,65 @@
+# XAUUSD historical screening — research candidates
+
+## Status
+
+This is a first-pass historical screen of the research candidate module. It is **not** a profitability claim, a broker-execution simulation, or approval for live trading. The existing V1 strategy has not yet been benchmarked in this report.
+
+## Data audit
+
+Primary source: `XAUUSD_M1_2015_2026.csv`
+
+- 4,153,636 M1 rows.
+- Coverage: 2015-01-01 23:01 through 2026-11-13 21:58 (source timestamps).
+- No missing OHLC fields, duplicate timestamps, or invalid OHLC ranges.
+- 7,398 gaps greater than one minute; longest gap 4,576 minutes.
+- Volume is zero throughout, so it is not usable as a volume/order-flow input.
+- No historical spread or commission fields are supplied.
+
+Secondary source: `DAT_MT_XAUUSD_M1_2026_YTD (1).csv`
+
+- 309,251 rows, with two duplicate timestamps.
+- Its timestamps are five hours ahead of the primary file. After shifting the secondary timestamps back five hours and removing duplicate timestamps, all 309,249 overlapping OHLC rows match the primary file exactly.
+- Treat this as a timezone-shifted integrity copy, not an independent price feed.
+
+No synthetic candles were inserted. Higher timeframes were aggregated from observed M1 OHLC bars into UTC-aligned 5M, 15M and 1H buckets.
+
+## Method
+
+- Candidate defaults from `researchStrategies.ts`: ATR 14, volatility baseline 50, efficiency period 20, breakout lookback 20, mean period 20, high-volatility ratio 1.35, mean-deviation Z 1.5, stop 1.5 ATR, minimum reward/risk 1.25.
+- Signals are generated after a candle closes and entered at the next candle open.
+- One position at a time; no overlapping candidate trades.
+- Stop is evaluated before target when both are touched in one OHLC bar.
+- Entry is rejected if a gap leaves the actual fill below the minimum net reward/risk after the round-trip spread assumption.
+- Chronological 70/30 split. First 70% is development/train; final 30% is holdout. No parameter optimization was performed on the holdout.
+- Screening costs: 0.20 XAUUSD price units round-trip spread plus 0.10 adverse slippage on entry and 0.10 on exit. These are **assumptions**, not measured broker costs. Commission is not represented because none was provided.
+
+## Results
+
+All figures below are the combined candidate selector (momentum, volatility breakout, mean reversion), with the screening costs above. PnL and drawdown are XAUUSD price points, not account-currency returns.
+
+| Timeframe | Train trades | Train net points | Train PF | Holdout trades | Holdout net points | Holdout PF | Holdout win rate | Holdout max DD |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| M1 | 3,664 | -859.80 | 0.77 | 7,921 | -2,771.55 | 0.84 | 38.24% | 2,799.02 |
+| M5 | 1,802 | -337.68 | 0.87 | 2,098 | -612.83 | 0.92 | 39.47% | 657.26 |
+| M15 | 1,018 | -252.23 | 0.87 | 862 | -816.47 | 0.84 | 39.44% | 1,194.41 |
+| H1 | 502 | -52.40 | 0.97 | 271 | -705.55 | 0.77 | 34.69% | 821.77 |
+
+## Interpretation
+
+- The current default combined candidate model fails this first screen: every timeframe is net-negative in both train and holdout under the stated costs.
+- The mean-reversion branch accounts for most holdout losses across the tested timeframes. It should not be promoted into the live selector in its current form.
+- The volatility-breakout branch has a small positive M1 holdout result in this screen, but its sample is too small to establish an edge; it is not approved.
+- The momentum branch is also negative in this screen.
+- This is not a reason to tune directly against the holdout. Doing so would contaminate the holdout and invite overfitting.
+
+## Next validation work
+
+1. Benchmark the existing V1 engine on the same M1-derived 5M data and identical chronological split/cost assumptions.
+2. Add broker-specific spread, commission, symbol contract and execution assumptions before drawing economic conclusions.
+3. Investigate and redesign the mean-reversion logic; separately test breakout variants on development data only.
+4. Use rolling walk-forward folds on the development period, then reserve a new untouched period for final confirmation.
+5. Do not connect these candidates to live execution until they beat V1 after realistic costs and pass forward demo testing.
+
+## Reproducibility note
+
+The candidate rules are the defaults in `server/src/researchStrategies.ts`. The fill-time reward/risk guard is implemented in `server/src/researchBacktest.ts`. The uploaded CSVs are not committed to this repository; this report records the dataset audit and the screening assumptions/results.
