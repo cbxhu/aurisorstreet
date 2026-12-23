@@ -507,16 +507,16 @@ if (requireMain && requireMain.main === module) {
   console.log(`4H bars: ${result.fourHrBars} | structure breaks: 4H ${result.breaks4h}, 5M ${result.breaks5m} of ${result.sourceRows} candles`);
   console.log("\n--- Untouched 30% Holdout Results ---");
   console.log(
-    \`signals: \${result.test.signals.length} | trades: \${result.test.trades.length} | \` +
-      \`wins: \${result.test.wins} | losses: \${result.test.losses} | open: \${result.test.open} | unfilled: \${result.test.unfilled}\`
+    `signals: ${result.test.signals.length} | trades: ${result.test.trades.length} | ` +
+      `wins: ${result.test.wins} | losses: ${result.test.losses} | open: ${result.test.open} | unfilled: ${result.test.unfilled}`
   );
   console.log(
-    \`win rate: \${result.test.winRate.toFixed(1)}% | net PnL: \${result.test.grossPoints.toFixed(2)} points \` +
-      \`(\${result.test.grossUsdPerLot.toFixed(2)} USD per standard lot) | avg R: \${result.test.avgR?.toFixed(2) ?? "n/a"}\`
+    `win rate: ${result.test.winRate.toFixed(1)}% | net PnL: ${result.test.grossPoints.toFixed(2)} points ` +
+      `(${result.test.grossUsdPerLot.toFixed(2)} USD per standard lot) | avg R: ${result.test.avgR?.toFixed(2) ?? "n/a"}`
   );
   console.log(
-    \`max drawdown: \${result.test.maxDrawdown.toFixed(2)} points \` +
-      \`(\${result.test.maxDrawdownUsd.toFixed(2)} USD per standard lot)\`
+    `max drawdown: ${result.test.maxDrawdown.toFixed(2)} points ` +
+      `(${result.test.maxDrawdownUsd.toFixed(2)} USD per standard lot)`
   );
   console.log(
     `options: spread=${result.options.spread} slippage=${result.options.slippage} ` +
