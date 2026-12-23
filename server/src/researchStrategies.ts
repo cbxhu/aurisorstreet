@@ -152,7 +152,7 @@ export function generateResearchSignal(
 
   let strategy: ResearchStrategyName;
   let direction: ResearchDirection;
-  let target: number;
+  let target: number | undefined;
   let rationale: string;
   let score: number;
 
@@ -216,6 +216,7 @@ export function generateResearchSignal(
       ? current.close + riskDistance * c.minimumRewardRisk
       : current.close - riskDistance * c.minimumRewardRisk;
   }
+  if (target === undefined) return null;
 
   const rewardDistance = direction === "bullish"
     ? target - current.close
