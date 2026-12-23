@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aggregate4h, parseCsvLine, splitIndex, runBacktest, tryExit } from "./backtest";
+import { aggregate4h, parseCsvLine, splitIndex, runBacktest, tryExit, tryMarketFill } from "./backtest";
 
 describe("parseCsvLine", () => {
   it("parses a stored UTC line (HistData fixed EST 18:00 was stored as 23:00 UTC)", () => {
@@ -122,6 +122,51 @@ describe("runBacktest — Fix 1: swing confirmation runs on every candle", () =>
     expect(result.signals.length).toBe(0);
     // But the loop must have processed all candles (no OOM, completes)
     expect(result.trainRows).toBeGreaterThan(100);
+  });
+});
+
+describe("market-next-open execution", () => {
+  const bullish = { direction: "bullish", stop: 95, target: 115 } as never;
+  const bearish = { direction: "bearish", stop: 115, target: 95 } as never;
+
+  it("fills at the next open with adverse slippage", () => {
+    expect(tryMarketFill(
+      bullish,
+      { time: 0, open: 100, high: 102, low: 99, close: 101 },
+      0.1,
+      0.2,
+      1.5
+    )).toBeCloseTo(100.1);
+  });
+
+  it("rejects a gap outside the stop/target bracket", () => {
+    expect(tryMarketFill(
+      bullish,
+      { time: 0, open: 116, high: 117, low: 115, close: 116 },
+      0.1,
+      0.2,
+      1.5
+    )).toBeNull();
+  });
+
+  it("rejects a fill that no longer meets net reward-to-risk", () => {
+    expect(tryMarketFill(
+      bullish,
+      { time: 0, open: 112, high: 113, low: 111, close: 112 },
+      0,
+      0.2,
+      1.5
+    )).toBeNull();
+  });
+
+  it("handles bearish fills symmetrically", () => {
+    expect(tryMarketFill(
+      bearish,
+      { time: 0, open: 100, high: 101, low: 99, close: 100 },
+      0.1,
+      0.2,
+      1.5
+    )).toBeCloseTo(99.9);
   });
 });
 
