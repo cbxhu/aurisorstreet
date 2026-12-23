@@ -72,6 +72,8 @@ export interface BacktestResult {
   options: Required<BacktestOptions>;
   train: BacktestMetrics;
   test: BacktestMetrics;
+  trainFilterStats: FilterStats;
+  testFilterStats: FilterStats;
   signals: StrategyV1Signal[];
   trades: Trade[];
   wins: number;
@@ -433,7 +435,18 @@ export function runBacktest(
   // One continuous engine preserves causal indicator/structure warm-up. The
   // simulator resets open orders at the split so no position crosses partitions.
   const trainSegment = simulateSegment(candles, 0, split, engine, resolved);
+  const trainFilterStats: FilterStats = { ...engine.filterStats };
   const testSegment = simulateSegment(candles, split, candles.length, engine, resolved);
+  const testFilterStats: FilterStats = {
+    totalSignalsConsidered: engine.filterStats.totalSignalsConsidered - trainFilterStats.totalSignalsConsidered,
+    noBias: engine.filterStats.noBias - trainFilterStats.noBias,
+    noSweep: engine.filterStats.noSweep - trainFilterStats.noSweep,
+    noShift: engine.filterStats.noShift - trainFilterStats.noShift,
+    noZone: engine.filterStats.noZone - trainFilterStats.noZone,
+    pastEntry: engine.filterStats.pastEntry - trainFilterStats.pastEntry,
+    noTarget: engine.filterStats.noTarget - trainFilterStats.noTarget,
+    noHtfZone: engine.filterStats.noHtfZone - trainFilterStats.noHtfZone,
+  };
   const train = summarizeSegment(trainSegment);
   const test = summarizeSegment(testSegment);
 
@@ -451,6 +464,8 @@ export function runBacktest(
     options: resolved,
     train,
     test,
+    trainFilterStats,
+    testFilterStats,
     // Backward-compatible top-level metrics continue to represent training only.
     signals: train.signals,
     trades: train.trades,
@@ -466,7 +481,7 @@ export function runBacktest(
     avgR: train.avgR,
     maxDrawdown: train.maxDrawdown,
     maxDrawdownUsd: train.maxDrawdownUsd,
-    filterStats: engine.filterStats,
+    filterStats: trainFilterStats,
     breaks5m: engine.breaks5m,
     breaks4h: engine.breaks4h,
   };
@@ -489,7 +504,7 @@ if (requireMain && requireMain.main === module) {
     `train: ${result.trainRows} rows (70%) ${result.trainFrom} .. ${result.trainTo} | ` +
       `test: ${result.testRows} rows (30%) ${result.testFrom} .. ${result.testTo} (untouched)`
   );
-  console.log(`4H bars: ${result.fourHrBars} | structure breaks: 4H ${result.breaks4h}, 5M ${result.breaks5m} of ${result.trainRows} candles`);
+  console.log(`4H bars: ${result.fourHrBars} | structure breaks: 4H ${result.breaks4h}, 5M ${result.breaks5m} of ${result.sourceRows} candles`);
   console.log("\n--- Untouched 30% Holdout Results ---");
   console.log(
     \`signals: \${result.test.signals.length} | trades: \${result.test.trades.length} | \` +
