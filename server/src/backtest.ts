@@ -335,7 +335,16 @@ function simulateSegment(
     const targetEff = active.sig.direction === "bullish"
       ? active.sig.target - slippage
       : active.sig.target + slippage;
-    const exit = tryExit(active.sig, entryEff, stopEff, targetEff, candles[i], i > active.fillIndex);
+    const allowTargetOnFillCandle =
+      options.entryMode === "market_next_open" || i > active.fillIndex;
+    const exit = tryExit(
+      active.sig,
+      entryEff,
+      stopEff,
+      targetEff,
+      candles[i],
+      allowTargetOnFillCandle
+    );
     if (!exit) continue;
 
     const rawPnl = active.sig.direction === "bullish"
