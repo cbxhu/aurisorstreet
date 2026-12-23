@@ -130,3 +130,5 @@ Rules (SPEC.md section 10):
 - No strategy performance is claimed. No real dataset result has been produced for the new candidates. No live-trading integration, merge to main or deployment has been performed.
 
 - First CI run caught a malformed escaped template literal in the holdout console report. Corrected the template literals in the next commit; the first failed run refers to the earlier commit, and a fresh verification run is pending.
+
+- Second CI build caught a strict TypeScript definite-assignment error for the mean-reversion target. Added an explicit target guard; a fresh CI run is pending.
