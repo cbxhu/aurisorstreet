@@ -6,7 +6,8 @@
   "scripts": {
     "build": "tsc",
     "start": "node dist/index.js",
-    "test": "vitest run --config vitest.config.ts"
+    "test": "vitest run --config vitest.config.ts",
+    "backtest:xau": "tsx src/compareXauM1.ts"
   },
   "type": "commonjs",
   "private": true,
