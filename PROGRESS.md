@@ -113,3 +113,22 @@ Rules (SPEC.md section 10):
 - Show real build output (and EA compile output) before claiming something works.
 - Do not invent prices, legal text or performance numbers. Leave placeholders and flag them.
 - Free tiers only. Ask before anything that costs money.
+
+
+## 2026-12-23 — Research engine implementation started
+
+- Fixed the misleading 70/30 backtest split: the strategy engine now processes the training period and then independently simulates the final holdout period, with causal state carried forward for warm-up.
+- Added explicit `train` and `test` metric summaries. Existing top-level metrics remain training-only for compatibility.
+- Training orders/positions are closed or marked at the training boundary; no pending order or open trade is carried into the holdout.
+- Added strict chronological timestamp validation to the V1 backtester.
+- Updated the standalone report to print holdout results separately.
+- Added `server/src/researchStrategies.ts`: causal regime classification (trending, ranging, high-volatility, neutral) and candidate generators for momentum continuation, volatility breakout and range-gated mean reversion.
+- Added `server/src/researchBacktest.ts`: conservative next-bar-open candidate simulation, adverse slippage, round-trip spread, stop-first handling when both stop and target occur in one OHLC bar, and single-position-at-a-time behavior. This remains a screening simulator, not tick-accurate execution.
+- Added tests for the regime classifier, candidate signals, chronology, spread accounting and holdout summaries.
+- Added GitHub Actions workflow `.github/workflows/verify.yml` to run the server TypeScript build and Vitest suite.
+- Validation: GitHub Actions run #24 on commit `7916dbf` passed the TypeScript build and all 71 tests across 9 test files. Earlier CI failures were corrected before this passing run.
+- No strategy performance is claimed. No real dataset result has been produced for the new candidates. No live-trading integration, merge to main or deployment has been performed.
+
+- First CI run caught a malformed escaped template literal in the holdout console report. Corrected the template literals in the next commit; the first failed run refers to the earlier commit, and a fresh verification run is pending.
+
+- Second CI build caught a strict TypeScript definite-assignment error for the mean-reversion target. Added an explicit target guard; a fresh CI run is pending.
