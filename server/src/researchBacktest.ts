@@ -10,6 +10,12 @@ export interface ResearchBacktestOptions extends ResearchStrategyConfig {
   spread?: number;
   /** Adverse price adjustment applied on entry and exit. */
   slippage?: number;
+  /** Restrict evaluation to one candidate family without changing its signal logic. */
+  strategy?: ResearchStrategyName;
+  /** First decision-candle index to evaluate; earlier bars remain causal warm-up only. */
+  startIndex?: number;
+  /** Exclusive end index; positions are forcibly marked at this boundary. */
+  endIndex?: number;
 }
 
 export interface ResearchTrade {
@@ -60,16 +66,21 @@ export function runResearchBacktest(
 
   const spread = options.spread ?? 0;
   const slippage = options.slippage ?? 0;
+  const startIndex = options.startIndex ?? 0;
+  const endIndex = options.endIndex ?? candles.length;
+  if (!Number.isInteger(startIndex) || !Number.isInteger(endIndex) || startIndex < 0 || endIndex > candles.length || endIndex - startIndex < 2) {
+    throw new Error("Research backtest segment must contain at least two in-range candles.");
+  }
   if (spread < 0 || slippage < 0) {
     throw new Error("Spread and slippage must be non-negative.");
   }
 
   const signals: ResearchSignal[] = [];
   const trades: ResearchTrade[] = [];
-  let i = 0;
-  while (i < candles.length - 1) {
+  let i = startIndex;
+  while (i < endIndex - 1) {
     const signal = generateResearchSignal(candles, i, options);
-    if (!signal) {
+    if (!signal || (options.strategy && signal.strategy !== options.strategy)) {
       i++;
       continue;
     }
@@ -113,16 +124,17 @@ export function runResearchBacktest(
 
     let exitIndex: number | null = null;
     let exitPrice = signal.direction === "bullish"
-      ? candles[candles.length - 1].close - slippage
-      : candles[candles.length - 1].close + slippage;
+      ? candles[endIndex - 1].close - slippage
+      : candles[endIndex - 1].close + slippage;
     let result: ResearchTrade["result"] = "open";
 
-    for (let j = entryIndex; j < candles.length; j++) {
+    for (let j = entryIndex; j < endIndex; j++) {
       const bar = candles[j];
       if (signal.direction === "bullish") {
         if (bar.low <= stopPrice) {
           exitIndex = j;
-          exitPrice = stopPrice;
+          // A stop-market order cannot assume a fill at the stop after a gap.
+          exitPrice = bar.open <= signal.stop ? Math.min(stopPrice, bar.open - slippage) : stopPrice;
           result = "loss";
           break;
         }
@@ -135,7 +147,8 @@ export function runResearchBacktest(
       } else {
         if (bar.high >= stopPrice) {
           exitIndex = j;
-          exitPrice = stopPrice;
+          // A stop-market order cannot assume a fill at the stop after a gap.
+          exitPrice = bar.open >= signal.stop ? Math.max(stopPrice, bar.open + slippage) : stopPrice;
           result = "loss";
           break;
         }
@@ -162,7 +175,7 @@ export function runResearchBacktest(
       pnlPoints,
       rMultiple: pnlPoints / risk,
     });
-    i = (exitIndex ?? candles.length - 1) + 1;
+    i = (exitIndex ?? endIndex - 1) + 1;
   }
 
   const wins = trades.filter((trade) => trade.result === "win").length;
