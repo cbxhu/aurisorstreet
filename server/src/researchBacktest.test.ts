@@ -87,7 +87,9 @@ describe("research backtest execution and segment boundaries", () => {
     const candles = trendingCandles(90);
     const baseline = runResearchBacktest(candles);
     expect(baseline.signals.length).toBeGreaterThan(0);
-    const signal = baseline.signals[0];
+    const firstTrade = baseline.trades[0];
+    expect(firstTrade).toBeDefined();
+    const signal = firstTrade!.signal;
     const signalIndex = candles.findIndex((bar) => bar.time === signal.decisionTime);
     const entryBar = candles[signalIndex + 1];
     const entry = entryBar.open;
