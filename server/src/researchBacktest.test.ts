@@ -80,3 +80,64 @@ describe("research candidate backtester", () => {
     );
   });
 });
+
+
+describe("research backtest execution and segment boundaries", () => {
+  it("uses a worse-than-stop fill when price gaps through a stop", () => {
+    const candles = trendingCandles(90);
+    const baseline = runResearchBacktest(candles);
+    expect(baseline.signals.length).toBeGreaterThan(0);
+    const signal = baseline.signals[0];
+    const signalIndex = candles.findIndex((bar) => bar.time === signal.decisionTime);
+    const entryBar = candles[signalIndex + 1];
+    const entry = entryBar.open;
+    entryBar.high = Math.max(entry, signal.direction === "bullish" ? entry + 0.01 : entry + 0.01);
+    entryBar.low = Math.min(entry, signal.direction === "bearish" ? entry - 0.01 : entry - 0.01);
+
+    const gapBar = candles[signalIndex + 2];
+    if (signal.direction === "bullish") {
+      gapBar.open = signal.stop - 0.5;
+      gapBar.high = gapBar.open + 0.1;
+      gapBar.low = gapBar.open - 0.1;
+      gapBar.close = gapBar.open;
+    } else {
+      gapBar.open = signal.stop + 0.5;
+      gapBar.high = gapBar.open + 0.1;
+      gapBar.low = gapBar.open - 0.1;
+      gapBar.close = gapBar.open;
+    }
+
+    const result = runResearchBacktest(candles, { slippage: 0.05, minimumRewardRisk: 0 });
+    const trade = result.trades.find((item) => item.entryIndex === signalIndex + 1);
+    expect(trade).toBeDefined();
+    expect(trade!.result).toBe("loss");
+    if (signal.direction === "bullish") {
+      expect(trade!.exitPrice).toBeLessThan(signal.stop - 0.05);
+    } else {
+      expect(trade!.exitPrice).toBeGreaterThan(signal.stop + 0.05);
+    }
+  });
+
+  it("keeps signals and trades inside the requested evaluation segment", () => {
+    const candles = trendingCandles(100);
+    const startIndex = 50;
+    const endIndex = 85;
+    const result = runResearchBacktest(candles, {
+      startIndex,
+      endIndex,
+      strategy: "momentum",
+    });
+    expect(result.signals.every((signal) => signal.decisionTime >= candles[startIndex].time)).toBe(true);
+    expect(result.trades.every((trade) =>
+      trade.entryIndex >= startIndex && trade.entryIndex < endIndex &&
+      (trade.exitIndex === null || trade.exitIndex < endIndex)
+    )).toBe(true);
+  });
+
+  it("rejects invalid segment bounds", () => {
+    expect(() => runResearchBacktest(trendingCandles(80), {
+      startIndex: 70,
+      endIndex: 90,
+    })).toThrow(/segment/);
+  });
+});
