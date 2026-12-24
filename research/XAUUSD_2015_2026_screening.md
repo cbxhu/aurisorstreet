@@ -93,4 +93,4 @@ cd server
 npm run backtest:xau -- /path/to/XAUUSD_M1_2015_2026.csv
 ```
 
-It aggregates observed M1 rows into UTC-aligned M5 bars without synthesizing missing candles, then reports V1 native-limit and next-open train/holdout metrics. The new next-open mode and runner have been added to the branch but have **not yet been executed against the uploaded file using the official TypeScript runtime**. That is the next cross-check needed to replace the preliminary Python replay above.
+It aggregates observed M1 rows into UTC-aligned M5 bars without synthesizing missing candles, then reports V1 native-limit and next-open train/holdout metrics plus momentum, volatility-breakout, mean-reversion and combined research results under the same next-open spread/slippage assumptions. Each research family is also reported independently. The holdout uses pre-holdout bars only for causal indicator warm-up; signals and trades are restricted to the holdout segment, and positions are marked at the segment boundary. The runner is now implemented, but its official TypeScript execution against the uploaded file is still pending CI and a runtime capable of accessing the uploaded CSV.
