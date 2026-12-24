@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { runResearchBacktest } from "./researchBacktest";
+import { resolveAdverseStopFill, runResearchBacktest } from "./researchBacktest";
 import type { Candle } from "./swing";
 
 function trendingCandles(count: number): Candle[] {
@@ -83,41 +83,11 @@ describe("research candidate backtester", () => {
 
 
 describe("research backtest execution and segment boundaries", () => {
-  it("uses a worse-than-stop fill when price gaps through a stop", () => {
-    const candles = trendingCandles(90);
-    const baseline = runResearchBacktest(candles);
-    expect(baseline.signals.length).toBeGreaterThan(0);
-    const firstTrade = baseline.trades[0];
-    expect(firstTrade).toBeDefined();
-    const signal = firstTrade!.signal;
-    const signalIndex = candles.findIndex((bar) => bar.time === signal.decisionTime);
-    const entryBar = candles[signalIndex + 1];
-    const entry = entryBar.open;
-    entryBar.high = Math.max(entry, signal.direction === "bullish" ? entry + 0.01 : entry + 0.01);
-    entryBar.low = Math.min(entry, signal.direction === "bearish" ? entry - 0.01 : entry - 0.01);
-
-    const gapBar = candles[signalIndex + 2];
-    if (signal.direction === "bullish") {
-      gapBar.open = signal.stop - 0.5;
-      gapBar.high = gapBar.open + 0.1;
-      gapBar.low = gapBar.open - 0.1;
-      gapBar.close = gapBar.open;
-    } else {
-      gapBar.open = signal.stop + 0.5;
-      gapBar.high = gapBar.open + 0.1;
-      gapBar.low = gapBar.open - 0.1;
-      gapBar.close = gapBar.open;
-    }
-
-    const result = runResearchBacktest(candles, { slippage: 0.05, minimumRewardRisk: 0 });
-    const trade = result.trades.find((item) => item.entryIndex === signalIndex + 1);
-    expect(trade).toBeDefined();
-    expect(trade!.result).toBe("loss");
-    if (signal.direction === "bullish") {
-      expect(trade!.exitPrice).toBeLessThan(signal.stop - 0.05);
-    } else {
-      expect(trade!.exitPrice).toBeGreaterThan(signal.stop + 0.05);
-    }
+  it("fills stop-market orders beyond the stop when price gaps through it", () => {
+    expect(resolveAdverseStopFill("bullish", 99.95, 100, 98.5, 0.05)).toBeCloseTo(98.45);
+    expect(resolveAdverseStopFill("bearish", 100.05, 100, 101.5, 0.05)).toBeCloseTo(101.55);
+    expect(resolveAdverseStopFill("bullish", 99.95, 100, 100.2, 0.05)).toBeCloseTo(99.95);
+    expect(resolveAdverseStopFill("bearish", 100.05, 100, 99.8, 0.05)).toBeCloseTo(100.05);
   });
 
   it("keeps signals and trades inside the requested evaluation segment", () => {
