@@ -44,6 +44,23 @@ export interface ResearchBacktestResult {
   options: Required<Pick<ResearchBacktestOptions, "spread" | "slippage">>;
 }
 
+/** Conservative stop-market fill: gaps through a stop execute at the worse open, not the requested stop. */
+export function resolveAdverseStopFill(
+  direction: "bullish" | "bearish",
+  effectiveStop: number,
+  requestedStop: number,
+  barOpen: number,
+  slippage: number
+): number {
+  if (direction === "bullish" && barOpen <= requestedStop) {
+    return Math.min(effectiveStop, barOpen - slippage);
+  }
+  if (direction === "bearish" && barOpen >= requestedStop) {
+    return Math.max(effectiveStop, barOpen + slippage);
+  }
+  return effectiveStop;
+}
+
 /**
  * Conservative bar-based candidate evaluation:
  * - signal is generated after candle i closes;
@@ -135,7 +152,7 @@ export function runResearchBacktest(
         if (bar.low <= stopPrice) {
           exitIndex = j;
           // A stop-market order cannot assume a fill at the stop after a gap.
-          exitPrice = bar.open <= signal.stop ? Math.min(stopPrice, bar.open - slippage) : stopPrice;
+          exitPrice = resolveAdverseStopFill("bullish", stopPrice, signal.stop, bar.open, slippage);
           result = "loss";
           break;
         }
@@ -149,7 +166,7 @@ export function runResearchBacktest(
         if (bar.high >= stopPrice) {
           exitIndex = j;
           // A stop-market order cannot assume a fill at the stop after a gap.
-          exitPrice = bar.open >= signal.stop ? Math.max(stopPrice, bar.open + slippage) : stopPrice;
+          exitPrice = resolveAdverseStopFill("bearish", stopPrice, signal.stop, bar.open, slippage);
           result = "loss";
           break;
         }
