@@ -3,6 +3,7 @@ import {
   generateResearchSignal,
   type ResearchSignal,
   type ResearchStrategyConfig,
+  type ResearchStrategyName,
 } from "./researchStrategies";
 
 export interface ResearchBacktestOptions extends ResearchStrategyConfig {
